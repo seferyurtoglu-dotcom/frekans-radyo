@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Frekans · TR & UK Radyo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Frekans">
+<meta name="theme-color" content="#e0402c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: sticky tuner header with filters, station list, fixed player bar at the bottom */
+:root{
+  --bg:#f3f4f7; --panel:#ffffff; --fg:#161a22; --muted:#5d6675; --line:#dde1e8;
+  --accent:#e0402c; --accent-soft:#fbe4e0; --uk:#2747a8; --tr:#d42a2a; --ok:#1d8a4f;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#101318; --panel:#181c23; --fg:#e8ebf0; --muted:#97a0ae; --line:#2a303a;
+  --accent:#ff6a4f; --accent-soft:#3a1f1a; --uk:#7b98ff; --tr:#ff6b6b; --ok:#47c483; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#101318; --panel:#181c23; --fg:#e8ebf0; --muted:#97a0ae; --line:#2a303a;
+  --accent:#ff6a4f; --accent-soft:#3a1f1a; --uk:#7b98ff; --tr:#ff6b6b; --ok:#47c483; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.45 var(--body);padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+.wrap{max-width:1100px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-block:14px 10px}
+.brand{font:700 24px/1 var(--display);letter-spacing:-.02em;display:flex;align-items:baseline;gap:8px}
+.brand small{font:500 12px var(--mono);color:var(--muted);letter-spacing:.04em}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;color:var(--fg);font:600 13px var(--body);padding:8px 14px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+.grow{flex:1}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px;padding-block:0 10px}
+@media (max-width:760px){.filters{grid-template-columns:1fr 1fr}.filters .search{grid-column:1/-1}}
+input,select{width:100%;font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-width:0}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tags{display:flex;gap:6px;overflow-x:auto;padding-block:0 12px;scrollbar-width:thin}
+.chip{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:999px;padding:5px 11px;font:500 13px var(--body);cursor:pointer;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip .n{font:500 11px var(--mono);opacity:.65;margin-left:4px}
+.meta{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:13px;padding-block:14px 8px}
+.meta .tabs{display:flex;gap:6px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.st{display:flex;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;min-width:0;text-align:left;color:inherit;font:inherit}
+.st:hover{border-color:var(--muted)}
+.st.playing{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.logo{flex:none;width:46px;height:46px;border-radius:9px;background:var(--accent-soft);display:grid;place-items:center;font:700 16px var(--display);color:var(--accent);overflow:hidden}
+.logo img{width:100%;height:100%;object-fit:cover;background:#fff}
+.info{min-width:0;flex:1}
+.name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flag{font:500 10.5px var(--mono);padding:1px 5px;border-radius:4px;color:#fff;margin-right:5px;vertical-align:1px}
+.flag.TR{background:var(--tr)}.flag.GB{background:var(--uk)}
+.fav{flex:none;border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:6px}
+.fav[aria-pressed="true"]{color:var(--accent)}
+.empty{padding:40px 0;text-align:center;color:var(--muted)}
+.more{display:block;margin:16px auto;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:999px;padding:9px 20px;font:600 14px var(--body);cursor:pointer}
+.player{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+.player .wrap{display:flex;align-items:center;gap:14px;padding-block:12px}
+.pp{flex:none;width:48px;height:48px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:18px;cursor:pointer;display:grid;place-items:center}
+.pp:disabled{opacity:.4;cursor:default}
+.now{min-width:0;flex:1}
+.now .name{font:600 15px var(--display)}
+.status{font:500 12px var(--mono);color:var(--muted)}
+.status.live{color:var(--ok)}
+.status.err{color:var(--accent)}
+.vol{width:120px;accent-color:var(--accent)}
+@media (max-width:520px){.vol{display:none}}
+.bars{display:flex;gap:2px;align-items:flex-end;height:16px;margin-right:4px}
+.bars i{width:3px;background:var(--ok);height:4px;border-radius:1px}
+.bars.on i{animation:b .9s ease-in-out infinite}
+.bars i:nth-child(2){animation-delay:.2s}.bars i:nth-child(3){animation-delay:.4s}.bars i:nth-child(4){animation-delay:.1s}
+@keyframes b{0%,100%{height:4px}50%{height:16px}}
+@media (prefers-reduced-motion:reduce){.bars.on i{animation:none;height:10px}}
+.banner{background:var(--accent-soft);color:var(--fg);border-radius:10px;padding:10px 14px;margin-top:12px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">Frekans <small>TR · UK RADYO</small></div>
+      <div class="seg" role="group" aria-label="Ülke">
+        <button id="c-ALL" data-c="ALL" aria-pressed="true">Hepsi</button>
+        <button id="c-TR" data-c="TR" aria-pressed="false">Türkiye</button>
+        <button id="c-GB" data-c="GB" aria-pressed="false">UK</button>
+      </div>
+      <div class="grow"></div>
+    </div>
+    <div class="filters">
+      <input id="q" class="search" type="search" placeholder="İstasyon ara (ör. Kral, BBC, Capital)" autocomplete="off">
+      <select id="region" aria-label="Bölge / şehir"><option value="">Tüm bölgeler</option></select>
+      <select id="lang" aria-label="Dil"><option value="">Tüm diller</option></select>
+      <select id="sort" aria-label="Sırala">
+        <option value="votes">En popüler</option>
+        <option value="name">İsme göre</option>
+        <option value="bitrate">Ses kalitesi</option>
+      </select>
+    </div>
+    <div class="tags" id="tags" aria-label="Türler"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="banner"></div>
+  <div class="meta">
+    <span id="count">İstasyonlar yükleniyor…</span>
+    <div class="tabs seg" role="group" aria-label="Görünüm">
+      <button id="v-all" data-v="all" aria-pressed="true">Tümü</button>
+      <button id="v-fav" data-v="fav" aria-pressed="false">Favoriler</button>
+      <button id="v-recent" data-v="recent" aria-pressed="false">Son dinlenen</button>
+    </div>
+  </div>
+  <div class="list" id="list"></div>
+  <button class="more" id="more" hidden>Daha fazla göster</button>
+</main>
+
+<div class="player">
+  <div class="wrap">
+    <button class="pp" id="pp" disabled aria-label="Çal / durdur">▶</button>
+    <div class="now">
+      <div class="name" id="nowName">Bir istasyon seçin</div>
+      <div class="status" id="nowStatus">Listeden bir radyoya dokunun</div>
+    </div>
+    <div class="bars" id="bars"><i></i><i></i><i></i><i></i></div>
+    <input class="vol" id="vol" type="range" min="0" max="1" step="0.01" value="0.9" aria-label="Ses">
+  </div>
+</div>
+<audio id="audio" preload="none"></audio>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script>
+(() => {
+const SERVERS = ["de1.api.radio-browser.info","nl1.api.radio-browser.info","at1.api.radio-browser.info","de2.api.radio-browser.info","fi1.api.radio-browser.info"];
+const PAGE = 60;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try { const v = localStorage.getItem("frekans:"+k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v){ try { localStorage.setItem("frekans:"+k, JSON.stringify(v)); } catch {} }
+};
+const trLower = s => (s||"").toLocaleLowerCase("tr").trim();
+const titleCase = s => s.replace(/(^|[\s\-\/])(\p{L})/gu, (m,a,b)=>a+b.toLocaleUpperCase("tr"));
+
+// Region names are entered by hand on Radio Browser, so merge common spelling variants.
+const REGION_ALIAS = {"istanbul":"İstanbul","i̇stanbul":"İstanbul","izmir":"İzmir","i̇zmir":"İzmir","ankara":"Ankara","antalya":"Antalya",
+  "greater london":"London","london":"London","city of london":"London","england":"England","scotland":"Scotland","wales":"Wales","northern ireland":"Northern Ireland"};
+const fold = s => (s||"").trim().toLocaleLowerCase("en").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ı/g,"i");
+const normRegion = s => { const k = trLower(s); if (!k) return ""; return REGION_FOLD[fold(s)] || titleCase(k); };
+const REGION_FOLD = Object.fromEntries(Object.entries(REGION_ALIAS).map(([k,v])=>[fold(k),v]));
+
+// Tags are free text; fold synonyms into one genre label.
+const TAG_ALIAS = {"türkçe pop":"türk pop","turkish pop":"türk pop","turkce pop":"türk pop","turk pop":"türk pop",
+  "halk":"türk halk müziği","türkü":"türk halk müziği","turku":"türk halk müziği","folk turkish":"türk halk müziği",
+  "sanat":"türk sanat müziği","türk sanat müziği":"türk sanat müziği","arabesk":"arabesk","arabesque":"arabesk",
+  "news":"haber","haber":"haber","talk":"talk","news talk":"haber","sports":"spor","spor":"spor","sport":"spor",
+  "rock":"rock","pop":"pop","jazz":"jazz","caz":"jazz","classical":"klasik","klasik":"klasik","dance":"dance","electronic":"elektronik",
+  "hits":"hits","top 40":"hits","top40":"hits","oldies":"nostalji","nostalji":"nostalji","80s":"80'ler","90s":"90'lar",
+  "religious":"dini","islamic":"dini","dini":"dini","christian":"dini","country":"country","hip hop":"hip-hop","hiphop":"hip-hop","rap":"hip-hop",
+  "chillout":"chill","chill":"chill","lounge":"chill","indie":"indie","alternative":"alternatif","community radio":"yerel","local":"yerel","yerel":"yerel","bbc":"bbc"};
+const normTag = t => { const k = trLower(t); return TAG_ALIAS[k] || k; };
+
+let all = [], view = "all", country = store.get("country","ALL"), tag = "", shown = PAGE;
+let favs = new Set(store.get("favs", [])), recent = store.get("recent", []);
+let current = null, hls = null;
+const audio = $("audio");
+audio.volume = store.get("vol", 0.9); $("vol").value = audio.volume;
+
+async function api(path){
+  const list = [...SERVERS].sort(()=>Math.random()-.5);
+  let lastErr;
+  for (const host of list){
+    try {
+      const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 12000);
+      const r = await fetch(`https://${host}${path}`, {signal: ctl.signal});
+      clearTimeout(t);
+      if (r.ok) return await r.json();
+      lastErr = new Error("HTTP "+r.status);
+    } catch(e){ lastErr = e; }
+  }
+  throw lastErr;
+}
+
+function prep(s, cc){
+  const tags = [...new Set((s.tags||"").split(",").map(normTag).filter(t=>t && t.length<28))];
+  return { id:s.stationuuid, name:(s.name||"").trim(), url:s.url_resolved||s.url, home:s.homepage, logo:s.favicon,
+    cc, region:normRegion(s.state), lang:titleCase(trLower((s.language||"").split(",")[0])), tags,
+    votes:(s.votes||0)+(s.clickcount||0), bitrate:s.bitrate||0, codec:s.codec||"", hls:!!s.hls };
+}
+
+async function load(){
+  try {
+    const q = "?hidebroken=true&limit=4000&order=clickcount&reverse=true";
+    const [tr, gb] = await Promise.all([api("/json/stations/bycountrycodeexact/TR"+q), api("/json/stations/bycountrycodeexact/GB"+q)]);
+    const seen = new Set();
+    all = [...tr.map(s=>prep(s,"TR")), ...gb.map(s=>prep(s,"GB"))].filter(s => s.name && s.url && !seen.has(s.id) && seen.add(s.id));
+    // "Izmit" and "İzmit" are the same place: keep the most common spelling for each region.
+    const best = new Map();
+    all.forEach(s => { if (!s.region) return; const k = fold(s.region); const m = best.get(k) || new Map(); m.set(s.region,(m.get(s.region)||0)+(/[İıŞşĞğÇçÖöÜü]/.test(s.region)?1.5:1)); best.set(k,m); });
+    all.forEach(s => { if (s.region) s.region = [...best.get(fold(s.region))].sort((a,b)=>b[1]-a[1])[0][0]; });
+    buildFilters(); render();
+  } catch(e){
+    $("count").textContent = "İstasyonlar yüklenemedi";
+    $("banner").innerHTML = `<div class="banner">Radyo listesine ulaşılamadı (${e.message||e}). İnternet bağlantınızı kontrol edip sayfayı yenileyin.</div>`;
+  }
+}
+
+function inCountry(s){ return country==="ALL" || s.cc===country; }
+
+function buildFilters(){
+  const base = all.filter(inCountry);
+  const count = (key) => { const m = new Map(); base.forEach(s => { const v = s[key]; if (v) m.set(v,(m.get(v)||0)+1); }); return m; };
+  const fill = (sel, m, label, min) => {
+    const prev = sel.value;
+    const opts = [...m].filter(([,n])=>n>=min).sort((a,b)=>a[0].localeCompare(b[0],"tr"));
+    sel.innerHTML = `<option value="">${label}</option>` + opts.map(([v,n])=>`<option value="${esc(v)}">${esc(v)} (${n})</option>`).join("");
+    sel.value = opts.some(([v])=>v===prev) ? prev : "";
+  };
+  fill($("region"), count("region"), "Tüm bölgeler", 2);
+  fill($("lang"), count("lang"), "Tüm diller", 3);
+  const tm = new Map(); base.forEach(s => s.tags.forEach(t => tm.set(t,(tm.get(t)||0)+1)));
+  const top = [...tm].sort((a,b)=>b[1]-a[1]).slice(0,40);
+  if (tag && !top.some(([t])=>t===tag)) tag = "";
+  $("tags").innerHTML = `<button class="chip" data-t="" aria-pressed="${!tag}">Tüm türler</button>` +
+    top.map(([t,n])=>`<button class="chip" data-t="${esc(t)}" aria-pressed="${t===tag}">${esc(titleCase(t))}<span class="n">${n}</span></button>`).join("");
+}
+
+function filtered(){
+  let list;
+  if (view==="fav") list = all.filter(s=>favs.has(s.id));
+  else if (view==="recent") return recent.map(id=>all.find(s=>s.id===id)).filter(Boolean);
+  else list = all.filter(inCountry);
+  const q = trLower($("q").value), r = $("region").value, l = $("lang").value;
+  if (q) list = list.filter(s => trLower(s.name).includes(q) || s.tags.some(t=>t.includes(q)) || trLower(s.region).includes(q));
+  if (r) list = list.filter(s => s.region===r);
+  if (l) list = list.filter(s => s.lang===l);
+  if (tag) list = list.filter(s => s.tags.includes(tag));
+  const sort = $("sort").value;
+  list.sort(sort==="name" ? (a,b)=>a.name.localeCompare(b.name,"tr") : sort==="bitrate" ? (a,b)=>b.bitrate-a.bitrate : (a,b)=>b.votes-a.votes);
+  return list;
+}
+
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function initials(n){ return n.replace(/[^\p{L}\p{N} ]/gu,"").split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toLocaleUpperCase("tr") || "FM"; }
+
+function render(){
+  const list = filtered();
+  const empties = {fav:"Henüz favori yok. Bir istasyonun yanındaki ☆ işaretine dokunun.", recent:"Henüz bir şey dinlemediniz.", all:"Bu filtrelere uyan istasyon yok. Bir filtreyi kaldırmayı deneyin."};
+  $("count").textContent = `${list.length.toLocaleString("tr")} istasyon`;
+  $("list").innerHTML = list.length ? list.slice(0, shown).map(s => `
+    <div class="st${current&&current.id===s.id?" playing":""}" data-id="${s.id}" role="button" tabindex="0">
+      <div class="logo">${s.logo?`<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span>${esc(initials(s.name))}</span></div>
+      <div class="info">
+        <div class="name">${esc(s.name)}</div>
+        <div class="sub"><span class="flag ${s.cc}">${s.cc==="GB"?"UK":"TR"}</span>${esc([s.region, s.tags.slice(0,3).map(titleCase).join(", ")].filter(Boolean).join(" · ") || "Genel")}</div>
+      </div>
+      <button class="fav" data-fav="${s.id}" aria-pressed="${favs.has(s.id)}" aria-label="Favori">${favs.has(s.id)?"★":"☆"}</button>
+    </div>`).join("") : `<div class="empty">${empties[view]}</div>`;
+  $("list").querySelectorAll(".logo img").forEach(img => img.addEventListener("load", () => img.nextElementSibling && img.nextElementSibling.remove()));
+  $("more").hidden = list.length <= shown;
+}
+
+function setStatus(text, cls){ const el=$("nowStatus"); el.textContent=text; el.className="status"+(cls?" "+cls:""); }
+
+function play(s){
+  current = s;
+  recent = [s.id, ...recent.filter(id=>id!==s.id)].slice(0,30); store.set("recent", recent);
+  $("nowName").textContent = s.name;
+  $("pp").disabled = false;
+  setStatus("Bağlanıyor…");
+  if (hls){ hls.destroy(); hls = null; }
+  const isHls = s.hls || /\.m3u8(\?|$)/i.test(s.url);
+  if (isHls && !audio.canPlayType("application/vnd.apple.mpegurl") && window.Hls && Hls.isSupported()){
+    hls = new Hls(); hls.loadSource(s.url); hls.attachMedia(audio);
+    hls.on(Hls.Events.ERROR, (e,d)=>{ if (d.fatal) fail(); });
+  } else { audio.src = s.url; }
+  audio.play().catch(fail);
+  api(`/json/url/${s.id}`).catch(()=>{});  // counts the listen on Radio Browser, as their API asks
+  render();
+}
+function fail(){ if (!current) return; setStatus("Bu yayın şu an açılmıyor. Başka bir istasyon deneyin.","err"); $("pp").textContent="▶"; $("bars").classList.remove("on"); }
+
+audio.addEventListener("playing", ()=>{ const s=current; setStatus(`Canlı${s&&s.bitrate?` · ${s.bitrate} kbps`:""}${s&&s.codec?` · ${s.codec}`:""}`,"live"); $("pp").textContent="❚❚"; $("bars").classList.add("on"); });
+audio.addEventListener("pause", ()=>{ if (!$("nowStatus").classList.contains("err")) setStatus("Durduruldu"); $("pp").textContent="▶"; $("bars").classList.remove("on"); });
+audio.addEventListener("waiting", ()=>setStatus("Ara belleğe alınıyor…"));
+audio.addEventListener("error", fail);
+$("pp").addEventListener("click", ()=>{ if (!current) return; if (audio.paused) { if (!audio.src && !hls) play(current); else audio.play().catch(()=>play(current)); } else { audio.pause(); } });
+$("vol").addEventListener("input", e=>{ audio.volume = +e.target.value; store.set("vol", audio.volume); });
+
+$("list").addEventListener("click", e=>{
+  const f = e.target.closest("[data-fav]");
+  if (f){ e.stopPropagation(); const id=f.dataset.fav; favs.has(id)?favs.delete(id):favs.add(id); store.set("favs",[...favs]); render(); return; }
+  const c = e.target.closest(".st"); if (c){ const s = all.find(x=>x.id===c.dataset.id); if (s) play(s); }
+});
+$("list").addEventListener("keydown", e=>{ if ((e.key==="Enter"||e.key===" ") && e.target.classList.contains("st")){ e.preventDefault(); e.target.click(); }});
+$("tags").addEventListener("click", e=>{ const c=e.target.closest(".chip"); if(!c) return; tag=c.dataset.t; shown=PAGE; $("tags").querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed", x===c)); render(); });
+document.querySelectorAll("[data-c]").forEach(b=>b.addEventListener("click", ()=>{ country=b.dataset.c; store.set("country",country); document.querySelectorAll("[data-c]").forEach(x=>x.setAttribute("aria-pressed", x===b)); shown=PAGE; buildFilters(); render(); }));
+document.querySelectorAll("[data-v]").forEach(b=>b.addEventListener("click", ()=>{ view=b.dataset.v; document.querySelectorAll("[data-v]").forEach(x=>x.setAttribute("aria-pressed", x===b)); shown=PAGE; render(); }));
+["q","region","lang","sort"].forEach(id=>$(id).addEventListener(id==="q"?"input":"change", ()=>{ shown=PAGE; render(); }));
+$("more").addEventListener("click", ()=>{ shown+=PAGE; render(); });
+document.querySelectorAll("[data-c]").forEach(x=>x.setAttribute("aria-pressed", x.dataset.c===country));
+
+if ("mediaSession" in navigator){
+  navigator.mediaSession.setActionHandler("play", ()=>audio.play());
+  navigator.mediaSession.setActionHandler("pause", ()=>audio.pause());
+}
+audio.addEventListener("playing", ()=>{ if ("mediaSession" in navigator && current) navigator.mediaSession.metadata = new MediaMetadata({title: current.name, artist: current.region || (current.cc==="GB"?"UK":"Türkiye"), artwork: current.logo?[{src:current.logo}]:[]}); });
+
+load();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
+})();
+</script>
+</body>
+</html>
