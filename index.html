@@ -52,8 +52,10 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .st{display:flex;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;min-width:0;text-align:left;color:inherit;font:inherit}
 .st:hover{border-color:var(--muted)}
 .st.playing{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
-.logo{flex:none;width:46px;height:46px;border-radius:9px;background:var(--accent-soft);display:grid;place-items:center;font:700 16px var(--display);color:var(--accent);overflow:hidden}
-.logo img{width:100%;height:100%;object-fit:cover;background:#fff}
+.logo{position:relative;flex:none;width:46px;height:46px;border-radius:9px;background:var(--accent-soft);display:grid;place-items:center;font:700 16px var(--display);color:var(--accent);overflow:hidden}
+.logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;padding:3px;opacity:0;transition:opacity .2s}
+.logo img.ok{opacity:1}
+.player .logo{width:48px;height:48px}
 .info{min-width:0;flex:1}
 .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -126,6 +128,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 <div class="player">
   <div class="wrap">
     <button class="pp" id="pp" disabled aria-label="Çal / durdur">▶</button>
+    <div id="nowLogo"></div>
     <div class="now">
       <div class="name" id="nowName">Bir istasyon seçin</div>
       <div class="status" id="nowStatus">Listeden bir radyoya dokunun</div>
@@ -188,9 +191,29 @@ async function api(path){
   throw lastErr;
 }
 
+// Logo candidates in order: the station's own icon (forced to https), then its website's icon via Google's favicon service.
+function logoSources(s){
+  const out = [];
+  const fav = (s.favicon||"").trim();
+  if (/^https?:\/\//i.test(fav)) out.push(fav.replace(/^http:/i,"https:"));
+  try { const h = new URL(s.homepage).hostname; if (h) out.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=128`); } catch {}
+  return out;
+}
+function logoHtml(s){
+  return `<div class="logo"><span>${esc(initials(s.name))}</span>${s.logos.length?`<img alt="" loading="lazy" referrerpolicy="no-referrer" data-i="0" data-src='${esc(JSON.stringify(s.logos))}' src="${esc(s.logos[0])}">`:""}</div>`;
+}
+// Try the next source when one fails, or when it is only a tiny placeholder icon.
+function wireLogos(root){
+  root.querySelectorAll(".logo img").forEach(img => {
+    const next = () => { const list = JSON.parse(img.dataset.src); const i = +img.dataset.i + 1; if (i < list.length){ img.dataset.i = i; img.src = list[i]; } else img.remove(); };
+    img.addEventListener("error", next);
+    img.addEventListener("load", () => { if (img.naturalWidth && img.naturalWidth < 24) next(); else img.classList.add("ok"); });
+    if (img.complete && img.naturalWidth >= 24) img.classList.add("ok");
+  });
+}
 function prep(s, cc){
   const tags = [...new Set((s.tags||"").split(",").map(normTag).filter(t=>t && t.length<28))];
-  return { id:s.stationuuid, name:(s.name||"").trim(), url:s.url_resolved||s.url, home:s.homepage, logo:s.favicon,
+  return { id:s.stationuuid, name:(s.name||"").trim(), url:s.url_resolved||s.url, home:s.homepage, logos:logoSources(s),
     cc, region:normRegion(s.state), lang:titleCase(trLower((s.language||"").split(",")[0])), tags,
     votes:(s.votes||0)+(s.clickcount||0), bitrate:s.bitrate||0, codec:s.codec||"", hls:!!s.hls };
 }
@@ -256,14 +279,14 @@ function render(){
   $("count").textContent = `${list.length.toLocaleString("tr")} istasyon`;
   $("list").innerHTML = list.length ? list.slice(0, shown).map(s => `
     <div class="st${current&&current.id===s.id?" playing":""}" data-id="${s.id}" role="button" tabindex="0">
-      <div class="logo">${s.logo?`<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span>${esc(initials(s.name))}</span></div>
+      ${logoHtml(s)}
       <div class="info">
         <div class="name">${esc(s.name)}</div>
         <div class="sub"><span class="flag ${s.cc}">${s.cc==="GB"?"UK":"TR"}</span>${esc([s.region, s.tags.slice(0,3).map(titleCase).join(", ")].filter(Boolean).join(" · ") || "Genel")}</div>
       </div>
       <button class="fav" data-fav="${s.id}" aria-pressed="${favs.has(s.id)}" aria-label="Favori">${favs.has(s.id)?"★":"☆"}</button>
     </div>`).join("") : `<div class="empty">${empties[view]}</div>`;
-  $("list").querySelectorAll(".logo img").forEach(img => img.addEventListener("load", () => img.nextElementSibling && img.nextElementSibling.remove()));
+  wireLogos($("list"));
   $("more").hidden = list.length <= shown;
 }
 
@@ -273,6 +296,7 @@ function play(s){
   current = s;
   recent = [s.id, ...recent.filter(id=>id!==s.id)].slice(0,30); store.set("recent", recent);
   $("nowName").textContent = s.name;
+  $("nowLogo").innerHTML = logoHtml(s); wireLogos($("nowLogo"));
   $("pp").disabled = false;
   setStatus("Bağlanıyor…");
   if (hls){ hls.destroy(); hls = null; }
@@ -311,7 +335,7 @@ if ("mediaSession" in navigator){
   navigator.mediaSession.setActionHandler("play", ()=>audio.play());
   navigator.mediaSession.setActionHandler("pause", ()=>audio.pause());
 }
-audio.addEventListener("playing", ()=>{ if ("mediaSession" in navigator && current) navigator.mediaSession.metadata = new MediaMetadata({title: current.name, artist: current.region || (current.cc==="GB"?"UK":"Türkiye"), artwork: current.logo?[{src:current.logo}]:[]}); });
+audio.addEventListener("playing", ()=>{ if ("mediaSession" in navigator && current) navigator.mediaSession.metadata = new MediaMetadata({title: current.name, artist: current.region || (current.cc==="GB"?"UK":"Türkiye"), artwork: current.logos.slice(0,1).map(src=>({src}))}); });
 
 load();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
