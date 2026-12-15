@@ -1,4 +1,4 @@
-import { buildStations, filterStations, countBy, fold, streamLabel } from "./data.js";
+import { buildStations, filterStations, countBy, fold, streamLabel, COUNTRIES } from "./data.js";
 import { SOURCES, QUALITIES, CORRECTIONS } from "./sources.js";
 import { createPlayer, SOUNDS } from "./player.js";
 import { createNowPlaying, findCover, findClip } from "./nowplaying.js";
@@ -39,28 +39,31 @@ async function api(path, timeout = 25000) {
   throw last;
 }
 // The raw lists are over 3 MB, so the cleaned result is kept and refreshed in the background twice a day.
-const DATA_KEY = "stations-v5.json";
+const DATA_KEY = "stations-v6.json";
 async function readCache() { try { const r = await (await caches.open("frekans-data")).match(DATA_KEY); return r && await r.json(); } catch { return null; } }
 async function writeCache(v) { try { await (await caches.open("frekans-data")).put(DATA_KEY, new Response(JSON.stringify(v))); } catch {} }
 
-async function load() {
-  $("banner").hidden = true;
+let checkedAt = 0;
+/** Returns true when the list on screen is up to date. `force` skips the saved copy's age check. */
+async function load(force = false) {
+  $("banner").hidden = true; checkedAt = Date.now();
   const cached = await readCache();
-  if (cached) { use(cached.list); if (Date.now() - cached.at < DAY / 2) return; }
+  if (cached) { if (!ready) use(cached.list); if (force !== true && Date.now() - cached.at < DAY / 2) return true; }
   else if (!all.length) { $("count").textContent = "İstasyonlar yükleniyor…"; }
   const q = "?hidebroken=true&limit=5000&order=clickcount&reverse=true";
-  const got = await Promise.allSettled(["TR", "GB"].map(cc => api(`/json/stations/bycountrycodeexact/${cc}${q}`)));
+  const codes = Object.keys(COUNTRIES), got = await Promise.allSettled(codes.map(cc => api(`/json/stations/bycountrycodeexact/${cc}${q}`)));
   const ok = got.filter(r => r.status === "fulfilled").length;
-  if (ok === 2 || (ok && !cached)) {
-    const list = buildStations({ TR: got[0].value || [], GB: got[1].value || [] }, SOURCES, QUALITIES, CORRECTIONS);
-    if (ok === 2) writeCache({ at: Date.now(), list });
+  if (ok === codes.length || (ok && !cached)) {
+    const list = buildStations(Object.fromEntries(codes.map((cc, i) => [cc, got[i].value || []])), SOURCES, QUALITIES, CORRECTIONS);
+    if (ok === codes.length) writeCache({ at: Date.now(), list });
     use(list);
   }
-  if (ok < 2 && !cached) {
-    $("banner").firstElementChild.textContent = ok ? `${got[0].value ? "UK" : "Türkiye"} istasyonları yüklenemedi.` : navigator.onLine ? "Radyo listesine şu an ulaşılamıyor." : "İnternet bağlantısı yok.";
+  if (ok < codes.length && !cached) {
+    $("banner").firstElementChild.textContent = ok ? `${codes.filter((cc, i) => !got[i].value).map(cc => COUNTRIES[cc].name).join(" ve ")} istasyonları yüklenemedi.` : navigator.onLine ? "Radyo listesine şu an ulaşılamıyor." : "İnternet bağlantısı yok.";
     $("banner").hidden = false;
     if (!ok) $("count").textContent = "İstasyonlar yüklenemedi";
   }
+  return ok === codes.length;
 }
 function use(list) {
   const firstTime = !ready;
@@ -101,15 +104,14 @@ function visible() {
 
 /* ---------- List ---------- */
 const STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg>`;
-const initials = n => n.replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toLocaleUpperCase("tr") || "FM";
-const logo = s => `<span class="logo" aria-hidden="true"><span>${esc(initials(s.name))}</span>${s.logos.length ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" data-id="${esc(s.id)}" data-i="0" src="${esc(s.logos[0])}">` : ""}</span>`;
+const logo = s => `<span class="logo" aria-hidden="true"><span></span>${s.logos.length ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" data-id="${esc(s.id)}" data-i="0" src="${esc(s.logos[0])}">` : ""}</span>`;
 const favLabel = s => isFav(s) ? `${s.name}: favorilerden çıkar` : `${s.name}: favorilere ekle`;
 function subtitle(s) {
   if (isDead(s)) return "Son denemede açılmadı";
   return [s.region, s.genres.slice(0, 2).join(", "), streamLabel(s.streams[0]).replace(" kbps", "k")].filter(Boolean).join(" · ") || "Genel";
 }
 const card = s => `<div class="st${player.station?.id === s.id ? " playing" : ""}${isDead(s) ? " dead" : ""}" data-id="${esc(s.id)}">
-  <button class="go">${logo(s)}<span class="info"><span class="name">${esc(s.name)}</span><span class="sub"><span class="flag ${s.cc}">${s.cc === "GB" ? "UK" : "TR"}</span><span class="txt">${esc(subtitle(s))}</span></span></span></button>
+  <button class="go">${logo(s)}<span class="info"><span class="name">${esc(s.name)}</span><span class="sub"><span class="flag ${s.cc}">${COUNTRIES[s.cc].code}</span><span class="txt">${esc(subtitle(s))}</span></span></span></button>
   <button class="icon fav" aria-pressed="${isFav(s)}" aria-label="${esc(favLabel(s))}">${STAR}</button></div>`;
 
 function render() {
@@ -131,7 +133,7 @@ function renderRail() {
   const mine = lookup([...recent, ...favs]).slice(0, 12);
   $("railHead").textContent = mine.length > 2 ? "Dinlemeye devam et" : "Öne çıkanlar";
   $("rail").innerHTML = (mine.length > 2 ? mine : filterStations(all, { country, dead: isDead }).slice(0, 12)).map(s =>
-    `<button class="tile${player.station?.id === s.id ? " playing" : ""}" data-id="${esc(s.id)}">${logo(s)}<span class="name">${esc(s.name)}</span><span class="sub">${esc(s.genres[0] || s.region || (s.cc === "GB" ? "UK" : "Türkiye"))}</span></button>`).join("");
+    `<button class="tile${player.station?.id === s.id ? " playing" : ""}" data-id="${esc(s.id)}">${logo(s)}<span class="name">${esc(s.name)}</span><span class="sub">${esc(s.genres[0] || s.region || COUNTRIES[s.cc].name)}</span></button>`).join("");
 }
 /** Updates cards in place; rebuilding the list would make logos flash and lose keyboard focus. */
 function refreshCards() {
@@ -169,6 +171,7 @@ const player = createPlayer({
     if (changed) showStation(s);
     let text = TEXT[st];
     if (st === "live") {
+      if (info.first) lockScreenButtons();
       text = [info.lowered ? "Canlı, bağlantı zayıf" : "Canlı", streamLabel({ ...info.stream, kbps: info.kbps || info.stream.kbps })].filter(Boolean).join(" · ");
       if (info.first) { listened(s, info.stream); songs.start(s, info.stream); }
     }
@@ -191,6 +194,14 @@ const player = createPlayer({
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = on ? "playing" : st === "idle" ? "none" : "paused";
   },
 });
+/** iPhone decides which buttons to show when the sound starts, so this runs again then. */
+function lockScreenButtons() {
+  if (!("mediaSession" in navigator)) return;
+  const on = (a, fn) => { try { navigator.mediaSession.setActionHandler(a, fn); } catch {} };
+  on("play", () => player.resume()); on("pause", () => player.pause()); on("stop", () => player.pause());
+  on("seekforward", null); on("seekbackward", null);   // live radio cannot skip ten seconds
+  on("nexttrack", () => step(1)); on("previoustrack", () => step(-1));
+}
 let onScreen = null;
 function showStation(s) {
   onScreen = s;
@@ -220,8 +231,9 @@ function showTrack(t, found = null) {
   $("songLinks").hidden = !t; $("apple").hidden = !found?.link; if (found?.link) $("apple").href = found.link;
   if (t) $("youtube").href = "https://www.youtube.com/results?search_query=" + encodeURIComponent(`${artist} ${title}`);
   showClip();
-  if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: title || s.name, artist: t ? artist || s.name : s.region || (s.cc === "GB" ? "Birleşik Krallık" : "Türkiye"), album: t ? s.name : "Freequence FM",
-    artwork: [...[found?.cover || s.logos[0]].filter(Boolean).map(src => ({ src })), { src: new URL("icon-512.png", location.href).href, sizes: "512x512", type: "image/png" }] });
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: title || s.name, artist: t ? artist || s.name : s.region || COUNTRIES[s.cc].name, album: t ? s.name : "Freequence FM",
+    // Only one picture: phones pick by size and would prefer the icon over a cover. Station logos are too small for a lock screen.
+    artwork: [found?.cover ? { src: found.cover, sizes: "600x600" } : { src: new URL("icon-512.png?v=2", location.href).href, sizes: "512x512", type: "image/png" }] });
 }
 async function showClip() {
   const v = $("clip"), t = track;
@@ -349,7 +361,39 @@ let typing = 0;
 $("q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(reset, 120); });
 $("clear").addEventListener("click", () => { $("q").value = $("region").value = $("lang").value = ""; genre = ""; buildFilters(); reset(); });
 $("more").addEventListener("click", () => { $("list").insertAdjacentHTML("beforeend", current.slice(shown, shown + PAGE).map(card).join("")); shown += PAGE; $("more").hidden = current.length <= shown; });
-$("retry").addEventListener("click", load);
+$("retry").addEventListener("click", () => load());
+
+/* Refreshing: an installed app has no reload button, and on iPhone no pull-to-refresh either */
+let toastTimer = 0;
+function toast(text) { $("toast").textContent = text; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 3000); }
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  if (!navigator.onLine) return toast("İnternet bağlantısı yok");
+  // Reloading the page would stop the radio, and phones do not let it start again by itself.
+  if (!player.active) return location.reload();
+  refreshing = true; $("pull").classList.add("busy"); pullTo(70);
+  const ok = await load(true);
+  refreshing = false; $("pull").classList.remove("busy"); pullTo(0);
+  toast(ok ? "İstasyon listesi yenilendi" : "Liste şu an yenilenemedi");
+}
+$("refresh").addEventListener("click", () => { scrollTo(0, 0); refresh(); });
+const PULL = 80;
+function pullTo(d) { const p = $("pull"); p.style.opacity = Math.min(1, d / 50); p.style.transform = `translateY(${Math.min(d, 110) - 50}px) rotate(${refreshing ? 0 : d * 3}deg)`; p.classList.toggle("ready", d >= PULL); }
+if (navigator.standalone) {
+  let from = null, d = 0;
+  addEventListener("touchstart", e => { from = e.touches.length === 1 && scrollY <= 0 && !refreshing && !e.target.closest(".player,dialog,.tags,select,input") ? e.touches[0] : null; d = 0; }, { passive: true });
+  addEventListener("touchmove", e => {
+    if (!from) return;
+    const t = e.touches[0], dy = t.clientY - from.clientY, dx = Math.abs(t.clientX - from.clientX);
+    if (dy < 0 || (d === 0 && dx > dy)) { from = null; return pullTo(0); }   // scrolling or swiping sideways
+    d = dy / 2; pullTo(d);
+  }, { passive: true });
+  const end = run => { if (!from) return; from = null; pullTo(0); if (run && d >= PULL) refresh(); };
+  addEventListener("touchend", () => end(true)); addEventListener("touchcancel", () => end(false));
+}
+// An installed app can stay open for days: look for a newer list when it comes back to the front.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - checkedAt > DAY / 24) load(); });
 addEventListener("online", () => { if (!$("banner").hidden) load(); });
 addEventListener("hashchange", () => { const s = lookup([new URLSearchParams(location.hash.slice(1)).get("i")])[0]; if (s && s.id !== player.station?.id) play(s); });
 addEventListener("keydown", e => {
@@ -359,16 +403,12 @@ addEventListener("keydown", e => {
   if (e.key === "/") { e.preventDefault(); $("q").focus(); }
   if (e.key === " " && player.station) { e.preventDefault(); $("pp").click(); }
 });
-if ("mediaSession" in navigator) {
-  const on = (a, fn) => { try { navigator.mediaSession.setActionHandler(a, fn); } catch {} };
-  on("play", () => player.resume()); on("pause", () => player.pause()); on("stop", () => player.pause());
-  on("nexttrack", () => step(1)); on("previoustrack", () => step(-1));
-}
+lockScreenButtons();
 
 const showTheme = () => { const t = applyTheme(); press($("themes"), b => b.dataset.th === t); };
 $("themes").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { store.set("theme", b.dataset.th); showTheme(); } });
 showTheme();
-setCountry(["ALL", "TR", "GB"].includes(country) ? country : "ALL"); setView("all");
+setCountry(country in COUNTRIES ? country : "ALL"); setView("all");
 player.setQuality(qualityMode); showQuality(); player.setVolume(vol); player.setSound(sound); showSound(); showSleep();
 load();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

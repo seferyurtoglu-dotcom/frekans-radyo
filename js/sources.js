@@ -188,3 +188,18 @@ export const CORRECTIONS = [
   {"cc": "GB", "name": "Virgin Radio", "logo": "https://virginradio.co.uk/apple-touch-icon.png"},
   {"cc": "GB", "name": "England - Heart London Radio", "logo": "https://www.heart.co.uk/assets_v4r/heart/img/favicon-196x196.png"},
 ];
+
+// Hosts the directory lists with http addresses although every stream we tried there also plays over https (December 2026).
+export const HTTPS_HOSTS = new Set((
+  "absolutradio.de addradio.de afkmax.de airtime.pro:8000 alpenwelle.de animeradio.de antenne.com antenne.de antenne.nrw antenne1.de antenneduesseldorf.de antennemv.de " +
+  "ard-mcdn.de audiostream.io auracast.net:8020 auracast.net:8097 barbaradio.de bcs-systems.de berliner-rundfunk.de bigfm.de blitz-stream.de:9100 blitz-stream.de:9150 " +
+  "bronyradiogermany.com:8000 bronyradiogermany.com:8006 byte.fm charivari.de dar.fm deltaradio.de derstream.net divicon-stream.net do-not-publish.com dradio.de egofm.de " +
+  "erfjess.de erfplus.de euer.tv euroherz.de feierfreund.de ffh.de fluxfm.de fueralle.org galaxy-oberfranken.de ganorium.com gong.info ground-gate.net hamburg-zwei.de " +
+  "hardbase.fm harmonyfm.de hbr1.com hearthis.at:8000 hirschmilch.de:7000 housetime.fm icecaststream.de ilovemusic.de ip-streaming.net iptv-playoutcenter.de ir-media-tec.com " +
+  "jam.fm kissfm.de klassikradio.de laut.fm m1.fm m945.de mainwelle.de myradiostream.com:13366 myradiostream.com:7928 ndr.de nius.de norawebstreams.de okerwelle.de " +
+  "oldie-antenne.de planetradio.de radio-aktiv.de radio-nordseewelle.de radio-plassenburg.de radio-seefunk.de radio.cloud:8120 radio.co radio.fm radio21.de radio38.de " +
+  "radio901.de radioart.online radiobob.de radiobremen.de radiofaaz.com radiohbr.de radiohbr.de:8080 radiohost.de radiojar.com radioking.com radiomonster.fm radionetz.de " +
+  "radiopaloma.de radiopsr.de radioton.de radiotop40.de regenbogen.de regenbogen2.de rndfnk.com rockantenne.de rockland-digital.de rpr1.de rs2.de rsa-sachsen.de rsh.de " +
+  "rt1.radio rtlradio.de saw-musikwelt.de schlagerparadies.de schlagerplanetradio.com silvacast.com slotex.pl:7770 soundstorm-radio.com spcast.eu spreeradio.de sr.de " +
+  "starfm.de stream.vip stream24.net streamabc.net streamguys1.com streamonkey.net streamplus.de streamtheworld.com sunshine-live.de swr.de tb-group.fm technobase.fm " +
+  "theholyroger.com thewaveradio.de toggo.de trancebase.fm uni-bonn.de wdr.de weihnachtsmusik.fm").split(" "));

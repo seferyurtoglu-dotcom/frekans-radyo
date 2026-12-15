@@ -1,6 +1,6 @@
 # Freequence FM
 
-Türkiye ve Birleşik Krallık radyolarını bölge, tür ve dile göre bulup dinlemek için web uygulaması. Derleme adımı yoktur; dosyalar olduğu gibi yayınlanır.
+Türkiye, Almanya ve Birleşik Krallık radyolarını bölge, tür ve dile göre bulup dinlemek için web uygulaması. Derleme adımı yoktur; dosyalar olduğu gibi yayınlanır.
 
 - **Yayın:** GitHub Pages (`main` dalının kökü): https://seferyurtoglu-dotcom.github.io/frekans-radyo/
 - **İstasyon verisi:** [Radio Browser](https://www.radio-browser.info/) (ücretsiz, açık API)

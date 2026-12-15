@@ -71,3 +71,17 @@ test("ele geçirilmiş sitelere bağlantı ve logo verilmez", () => {
   const [s] = buildStations({ GB: [], TR: [raw({ name: "DamarTurk FM", homepage: "https://www.damarturkfm.com/", favicon: "https://www.damarturkfm.com/logo.png" })] });
   assert.deepEqual([s.home, s.logos], ["", []]);
 });
+
+test("German stations: language, state, genre and https address are understood", () => {
+  const [s] = buildStations({ DE: [raw({ name: "Radio Köln", tags: "nachrichten,schlager", url: "http://wdr-x.icecast.wdr.de/live.mp3" })] });
+  assert.deepEqual([s.langs, s.region, s.genres, s.streams[0].url], [["Almanca"], "Nordrhein-Westfalen", ["Haber", "Schlager"], "https://wdr-x.icecast.wdr.de/live.mp3"]);
+  assert.equal(regionOf("Bavaria", "DE"), "Bayern"); assert.equal(regionOf("Germany", "DE"), "");
+});
+test("one stream listed under many advertising names is one station and does not climb", () => {
+  const l = buildStations({ DE: [raw({ name: "# TOP 100 CHARTS", url: "https://x/a?ref=1", clickcount: 90 }), raw({ name: "-- # CLUB HITS", url: "https://x/a?ref=2", clickcount: 80 }), raw({ name: "SWR3", url: "https://x/b", clickcount: 50 })] });
+  assert.deepEqual(filterStations(l).map(s => s.name), ["SWR3", "TOP 100 CHARTS"]);
+});
+test("a large country does not push a small one down the shared list", () => {
+  const l = buildStations({ DE: [1, 2, 3, 4].map(i => raw({ name: "D" + i, url: "https://x/d" + i, clickcount: 100 })), TR: [raw({ name: "T", url: "https://x/t", clickcount: 60 })] });
+  assert.equal(filterStations(l)[0].name, "T");
+});

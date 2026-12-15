@@ -1,8 +1,16 @@
 // Pure data layer: turns raw Radio Browser records into clean, de-duplicated stations.
 // No DOM access here, so it can be tested with `node --test`.
+import { HTTPS_HOSTS } from "./sources.js";
+
+/** The countries on offer. `code` is what listeners see; the key is what the directory and Apple use. */
+export const COUNTRIES = {
+  TR: { name: "Türkiye", code: "TR", lang: "Türkçe" },
+  DE: { name: "Almanya", code: "DE", lang: "Almanca" },
+  GB: { name: "Birleşik Krallık", code: "UK", lang: "İngilizce" },
+};
 
 /** Accent- and case-insensitive key that works for Turkish and English alike ("KISS" = "kiss", "Işık" = "isik"). */
-export const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/ı/g, "i").trim();
+export const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/ı/g, "i").replace(/ß/g, "ss").trim();
 const words = s => fold(s).replace(/['’`]/g, "").split(/[^\p{L}\p{N}&+]+/u).filter(Boolean);
 const titleCase = (s, locale) => s.toLocaleLowerCase(locale).replace(/(^|[\s\-/(])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase(locale));
 
@@ -12,27 +20,30 @@ const GENRES = {
   "Türk halk müziği": "türk halk müziği,halk müziği,halk,türkü,türküler,türkülerle,thm,folk turkish,turkish folk,turkish folk music",
   "Türk sanat müziği": "türk sanat müziği,sanat müziği,sanat,tsm,fasıl",
   "Arabesk": "arabesk,arabesque,damar",
-  "Pop": "pop,pop music,pop rock,adult contemporary,hot adult contemporary,commercial",
-  "Rock": "rock,classic rock,indie rock,alternative rock,punk,hard rock,soft rock",
+  "Pop": "pop,pop music,pop rock,adult contemporary,hot adult contemporary,commercial,deutschpop,deutsch pop",
+  "Rock": "rock,classic rock,indie rock,alternative rock,punk,hard rock,soft rock,deutschrock,punk rock,progressive rock,grunge",
   "Metal": "metal,heavy metal",
+  "Gothic & industrial": "gothic,industrial,ebm,dark wave,darkwave",
+  "Schlager": "schlager,schlagermusik,discofox,volksmusik,volkstümliche musik,blasmusik",
   "Hits": "hits,top 40,top40,chart,charts,hit,hit music",
-  "Nostalji": "nostalji,oldies,retro,classic hits,60s,1960s,golden oldies",
-  "70'ler": "70s,1970s,70ler,70lar",
-  "80'ler": "80s,1980s,80ler,80lar",
-  "90'lar": "90s,1990s,90lar,90ler",
-  "2000'ler": "00s,2000s,2000ler",
-  "Haber": "haber,haberler,news,news talk,local news,current affairs",
+  "Nostalji": "nostalji,oldies,retro,classic hits,60s,1960s,60er,golden oldies,goldies",
+  "70'ler": "70s,1970s,70er,70ler,70lar",
+  "80'ler": "80s,1980s,80er,80ler,80lar",
+  "90'lar": "90s,1990s,90er,90lar,90ler",
+  "2000'ler": "00s,2000s,2000er,2000ler",
+  "Haber": "haber,haberler,news,news talk,local news,current affairs,nachrichten,information",
+  "Kültür": "culture,kultur,kültür,cultural news",
   "Sohbet": "talk,talk radio,sohbet,speech,political talk",
-  "Spor": "spor,sports,sport,football,futbol",
+  "Spor": "spor,sports,sport,football,futbol,fussball,bundesliga",
   "Jazz": "jazz,caz,smooth jazz",
   "Blues": "blues",
-  "Klasik": "klasik,klasik müzik,classical,classical music,opera",
+  "Klasik": "klasik,klasik müzik,classical,classical music,opera,klassik,klassische musik",
   "Dance": "dance,edm,eurodance,dans",
   "House": "house,deep house,tech house,progressive house",
-  "Techno & trance": "techno,trance",
+  "Techno & trance": "techno,trance,minimal techno,hardstyle",
   "Elektronik": "electronic,electronica,elektronik,electro",
   "Drum & bass": "drum and bass,drum & bass,dnb,d&b,jungle,hardcore,garage,uk garage,dubstep",
-  "Hip-hop & R&B": "hip hop,hiphop,hip-hop,rap,r&b,rnb,urban,türkçe rap",
+  "Hip-hop & R&B": "hip hop,hiphop,hip-hop,rap,r&b,rnb,urban,türkçe rap,deutschrap,deutsch rap",
   "Soul & funk": "soul,funk,disco,motown,northern soul",
   "Reggae": "reggae,dub,dancehall,ska",
   "Chill": "chill,chillout,chill out,lounge,ambient,downtempo,easy listening,smooth,relax",
@@ -40,12 +51,12 @@ const GENRES = {
   "Alternatif": "alternative,alternatif,indie,eclectic",
   "Country": "country,americana",
   "Folk": "folk,celtic",
-  "Dini": "dini,religious,religion,islamic,islam,christian,gospel,kuran,quran,ilahi,tasavvuf",
+  "Dini": "dini,religious,religion,islamic,islam,christian,gospel,christlich,kirche,kuran,quran,ilahi,tasavvuf",
   "Dünya müziği": "world music,bollywood,asian,latin,african,afrobeats",
   "Drama & komedi": "drama,comedy,british comedy,old time radio,otr,radio drama",
-  "Yerel": "yerel,local,local radio,community,community radio,hospital radio,student radio",
-  "Çocuk": "çocuk,children,kids",
-  "Yılbaşı": "christmas,christmas music,xmas",
+  "Yerel": "yerel,local,local radio,community,community radio,hospital radio,student radio,regional,regional radio,lokalradio,bürgerfunk",
+  "Çocuk": "çocuk,children,kids,kinder,kinderlieder,kinderradio",
+  "Yılbaşı": "christmas,christmas music,christmas hits,xmas,weihnachten,weihnachtsmusik,weihnachtslieder",
 };
 const GENRE_OF = new Map(Object.entries(GENRES).flatMap(([label, list]) => list.split(",").map(t => [words(t).join(" "), label])));
 export const genreOf = tag => GENRE_OF.get(words(tag).join(" ")) || "";
@@ -66,7 +77,7 @@ const LANGS = {
   "Türkçe": "tr,turkish,turkce,turkisch,turk", "İngilizce": "en,english,british english,american english,ingilizce,englisch",
   "Kürtçe": "kurdish,kurdi,kurmanji,kurtce,sorani", "Arapça": "arabic,arapca", "Farsça": "persian,farsi", "Azerice": "azerbaijani,azeri",
   "Zazaca": "zaza,zazaki", "Galce": "welsh,cymraeg", "İskoç Galcesi": "gaelic,scottish gaelic", "Lehçe": "polish,polski", "Yunanca": "greek",
-  "Hintçe": "hindi", "Pencapça": "punjabi,panjabi", "Urduca": "urdu", "Bengalce": "bengali,bangla", "Fransızca": "french", "Almanca": "german,deutsch",
+  "Hintçe": "hindi", "Pencapça": "punjabi,panjabi", "Urduca": "urdu", "Bengalce": "bengali,bangla", "Fransızca": "french", "Almanca": "german,deutsch,deutch,gernan,ger,swiss german,low german,norddeutsch,deutsch frankisch,bavarian,bayrisch", "Sorbca": "sorbian",
   "İspanyolca": "spanish", "İtalyanca": "italian", "Portekizce": "portuguese", "Rusça": "russian", "Romence": "romanian", "Tamilce": "tamil",
   "Gucaratça": "gujarati", "Felemenkçe": "dutch", "Ermenice": "armenian", "Türkmence": "turkmen", "Bulgarca": "bulgarian",
 };
@@ -74,7 +85,7 @@ const LANG_OF = new Map(Object.entries(LANGS).flatMap(([label, list]) => list.sp
 function languages(raw, cc) {
   const out = [...new Set(String(raw || "").split(/[,;/،]/).map(l => LANG_OF.get(words(l).join(" "))).filter(Boolean))];
   // Half of the records leave this blank; the country's own language is the right guess for almost all of them.
-  return out.length ? out : [cc === "TR" ? "Türkçe" : "İngilizce"];
+  return out.length ? out : [COUNTRIES[cc].lang];
 }
 
 /* ---------- Regions ---------- */
@@ -86,21 +97,35 @@ const PROVINCE_OF = new Map(PROVINCES.map(p => [fold(p), p]));
 for (const [k, v] of Object.entries({ izmit: "Kocaeli", urfa: "Şanlıurfa", maras: "Kahramanmaraş", antep: "Gaziantep", afyon: "Afyonkarahisar", antakya: "Hatay", adapazari: "Sakarya", bodrum: "Muğla", alanya: "Antalya" })) PROVINCE_OF.set(k, v);
 // Province names that are also everyday words, so a station name alone proves nothing.
 const AMBIGUOUS = new Set(["ordu", "van", "batman", "mus", "agri", "aydin", "usak", "karaman", "bartin"]);
-const WHOLE_COUNTRY = /^(turkey|turkiye|tr|england|united kingdom|uk|gb|great britain|national)$/;
+const WHOLE_COUNTRY = /^(turkey|turkiye|tr|england|united kingdom|uk|gb|great britain|national|germany|deutschland)$/;
 
+const STATES = { "Baden-Württemberg": "stuttgart,karlsruhe,mannheim,freiburg,heidelberg,ulm", "Bayern": "bavaria,münchen,munich,nürnberg,augsburg,regensburg,würzburg,oberbayern,allgäu",
+  "Berlin": "", "Brandenburg": "potsdam,cottbus", "Bremen": "bremerhaven", "Hamburg": "", "Hessen": "hesse,frankfurt,kassel,wiesbaden,darmstadt", "Mecklenburg-Vorpommern": "rostock,schwerin",
+  "Niedersachsen": "lower saxony,hannover,braunschweig,oldenburg,osnabrück,göttingen", "Nordrhein-Westfalen": "nrw,north rhine westphalia,köln,cologne,düsseldorf,dortmund,bochum,duisburg,wuppertal,bielefeld,bonn,münster,aachen",
+  "Rheinland-Pfalz": "rhineland palatinate,mainz,koblenz,trier", "Saarland": "saarbrücken", "Sachsen": "saxony,leipzig,dresden,chemnitz", "Sachsen-Anhalt": "saxony anhalt,magdeburg",
+  "Schleswig-Holstein": "kiel,lübeck,flensburg", "Thüringen": "thuringia,erfurt,jena,weimar" };
+const STATE_OF = new Map(Object.entries(STATES).flatMap(([label, list]) => [label, ...list.split(",")].filter(Boolean).map(t => [words(t).join(" "), label])));
+
+/** Reads the province or state from the station's own words when the record leaves the field empty. */
+function regionInWords(list, cc) {
+  if (cc === "TR") return list.filter(w => !AMBIGUOUS.has(w)).map(w => PROVINCE_OF.get(w)).find(Boolean) || "";
+  if (cc === "DE") return list.map((w, i) => STATE_OF.get(`${w} ${list[i + 1]}`) || STATE_OF.get(w)).find(Boolean) || "";
+  return "";
+}
 export function regionOf(state, cc) {
   const raw = String(state || "").replace(/\s*\[.*?\]/g, "").trim(), key = fold(raw);
   if (!key || WHOLE_COUNTRY.test(key)) return "";
   if (cc === "TR") return PROVINCE_OF.get(key) || words(raw).map(w => PROVINCE_OF.get(w)).find(Boolean) || titleCase(raw, "tr");
+  if (cc === "DE") return STATE_OF.get(words(raw).join(" ")) || regionInWords(words(raw), cc) || titleCase(raw, "de");
   const gb = raw.replace(/,?\s*city of$/i, "").replace(/^(city of|greater)\s+/i, "").replace(/\s+city$/i, "").trim();
   return titleCase(gb, "en").replace(/\b(And|Of|Upon|On)\b/g, w => w.toLowerCase());
 }
 
 /* ---------- Names, streams, quality ---------- */
-const TECH = String.raw`(?:\d{2,3}\s*(?:k|kb|kbps|kbit\/s)|hd|hq|aac\+?|he-?aac|mp3|ogg|hls|m3u8|flac|stereo)`;
+const TECH = String.raw`(?:\d{2,3}\s*(?:k|kb|kbps|kbit\/s)|hd|hq|aac\+?|he-?aac|mp3|ogg|opus|hls|m3u8|flac|stereo)`;
 /** Drops decoration and stream details that people type into the name field: " Heart [AAC]" → "Heart". */
 export function cleanName(name) {
-  const base = String(name || "").replace(/[\u0000-\u001f​-‏﻿]/g, "").replace(/\s+/g, " ").replace(/^[^\p{L}\p{N}(#]+/u, "").trim();
+  const base = String(name || "").replace(/[\u0000-\u001f​-‏﻿]/g, "").replace(/\s+/g, " ").replace(/^(?:[^\p{L}\p{N}(#]|#(?![\p{L}\p{N}]))+/u, "").trim();
   const out = base.replace(new RegExp(String.raw`\s*[\[(]\s*${TECH}(?:[\s,/|-]+${TECH})*\s*[\])]`, "giu"), "")
     .replace(new RegExp(String.raw`(?:[\s,|-]+${TECH})+$`, "iu"), "").replace(/[\s|\-–,.]+$/, "").trim();
   return out || base;
@@ -119,7 +144,8 @@ export const streamLabel = s => [s.codec, s.kbps ? `${s.kbps} kbps` : ""].filter
 const hostOf = u => { try { return new URL(u).hostname; } catch { return ""; } };
 const webUrl = u => /^https?:\/\//i.test(String(u || "").trim()) ? u.trim() : "";
 const secure = u => /^https:/i.test(u);
-const urlKey = u => u.replace(/^https?:\/\//i, "").replace(/[/;?]+$/, "").toLowerCase();
+// Referral codes in an address do not make it another stream.
+const urlKey = u => u.replace(/^https?:\/\//i, "").replace(/([?&])(?:(?:ref|aggregator|source|utm_\w+|aw_\w+[\w.]*)=[^&]*&?)+/gi, "$1").replace(/[/;?&]+$/, "").toLowerCase();
 
 /* Addresses in the directory are often stale in the same few ways. These rules were checked against the live servers. */
 const HTTPS_READY = /(^|\.)(musicradio\.com|akamaized\.net|dinamo\.fm|streamtheworld\.com|ntslive\.co\.uk|bbci\.co\.uk)$/;
@@ -133,7 +159,7 @@ export function repairUrl(url) {
   const mount = /^\d+\.live\.streamtheworld\.com$/.test(u.hostname) && u.pathname.match(/^\/([\w-]+)/);
   if (mount) return `https://playerservices.streamtheworld.com/api/livestream-redirect/${mount[1]}`;
   const cert = CERT_NAME.find(([re]) => re.test(u.hostname)); if (cert) { u.hostname = cert[1]; u.protocol = "https:"; }
-  if (HTTPS_READY.test(u.hostname) && !u.port) u.protocol = "https:";
+  if ((HTTPS_READY.test(u.hostname) && !u.port) || HTTPS_HOSTS.has(u.hostname.split(".").slice(-2).join(".") + (u.port && ":" + u.port))) u.protocol = "https:";
   // These BBC playlists point to http segments, their "s" twins to https ones.
   if (u.hostname === "a.files.bbci.co.uk") u.pathname = u.pathname.replace(/\/(ak|cf)\//, "/$1s/");
   // The root of a SHOUTcast server shows browsers a status page; "/;" asks for the sound.
@@ -155,11 +181,11 @@ function parse(s, cc) {
   // Some records give the stream itself as the "website"; that has no logo and nothing to visit.
   const site = /\.(m3u8|mp3|aac|pls)(\?|$)/i.test(s.homepage || "") || hostOf(s.homepage) === hostOf(url) || hijacked(s.homepage) ? "" : webUrl(s.homepage);
   const icon = hijacked(s.favicon) || hijacked(s.homepage) ? "" : webUrl(s.favicon).replace(/^http:/i, "https:"), host = hostOf(site);
-  const placeWords = words(name).concat(rawTags.map(fold));
-  const region = regionOf(s.state, cc) || (cc === "TR" ? placeWords.filter(w => !AMBIGUOUS.has(w)).map(w => PROVINCE_OF.get(w)).find(Boolean) || "" : "");
+  const region = regionOf(s.state, cc) || regionInWords(words(name).concat(rawTags.map(fold)), cc);
   return {
     id: s.stationuuid, name, cc, region, langs: languages(s.language, cc), genres: genres.length ? genres : genresInName(name), rawTags,
-    pop: (+s.clickcount || 0) + (+s.votes || 0) / 20, home: site,
+    // Names padded with signs or keywords to climb the directory's lists do not deserve the place they get there.
+    pop: ((+s.clickcount || 0) + (+s.votes || 0) / 20) / (/^\s*[#*_~=>|-]/.test(s.name) || name.length > 60 ? 4 : 1), home: site,
     logos: [icon, host && `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`].filter(Boolean),
     stream: { id: s.stationuuid, url, codec: codec === "UNKNOWN" ? "" : codec.split(",")[0], kbps, hls: !!+s.hls || /\.m3u8(\?|$)/i.test(url), clicks: +s.clickcount || 0 },
   };
@@ -209,7 +235,8 @@ export function buildStations(rawByCountry, replacements = [], qualities = [], c
     const g = byUrl.get(urlKey(p.stream.url)) || same.find(x => !x.region || !p.region || x.region === p.region);
     if (g) {
       if (!g.streams.some(s => urlKey(s.url) === urlKey(p.stream.url) && secure(s.url) >= secure(p.stream.url))) g.streams.push(p.stream);
-      g.ids.push(p.id); g.pop += p.pop; g.region ||= p.region; g.home ||= p.home;
+      g.ids.push(p.id); if (same.includes(g)) g.pop += p.pop;   // one stream under many names must not add up to a hit
+      g.region ||= p.region; g.home ||= p.home;
       for (const k of ["langs", "genres", "rawTags", "logos"]) g[k] = uniq(g[k].concat(p[k]));
       byUrl.set(urlKey(p.stream.url), g);
     } else {
@@ -227,14 +254,18 @@ export function buildStations(rawByCountry, replacements = [], qualities = [], c
     if (genres) st.genres = genres;
     if (logo) st.logos = uniq([logo, ...st.logos]);
   }
-  return [...groups.values()].flat().map(finish);
+  const out = [...groups.values()].flat().map(finish), total = {};
+  // The directory counts clicks worldwide. Measure each station against its own country, or the largest country fills the list.
+  for (const s of out) total[s.cc] = (total[s.cc] || 0) + s.pop;
+  for (const s of out) s.pop = Math.round(s.pop / (total[s.cc] || 1) * 1e6);
+  return out;
 }
 function finish(s) {
   s.streams = orderStreams(s.streams);
   s.q = Math.max(...s.streams.map(x => quality(x.codec, x.kbps)));
   // An http-only stream has roughly a one in two chance on an https page, so do not let it lead the list.
   if (!s.streams.some(x => secure(x.url))) s.pop /= 2;
-  s.pop = Math.round(s.pop); s.logos = s.logos.slice(0, 4);
+  s.logos = s.logos.slice(0, 4);
   s.hay = fold([s.name, s.region, ...s.genres, ...s.rawTags].join(" ")); delete s.rawTags;
   return s;
 }

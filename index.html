@@ -6,13 +6,13 @@
 <!-- Station data is written by strangers, so scripts may only come from this site. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src * data:; media-src * blob:; connect-src *; object-src 'none'; base-uri 'none'">
 <title>Freequence FM · Canlı radyo</title>
-<meta name="description" content="Türkiye ve Birleşik Krallık radyolarını bölge, tür ve dile göre bulun ve ücretsiz dinleyin.">
+<meta name="description" content="Türkiye, Almanya ve Birleşik Krallık radyolarını bölge, tür ve dile göre bulun ve ücretsiz dinleyin.">
 <meta property="og:title" content="Freequence FM · Canlı radyo">
-<meta property="og:description" content="Türkiye ve Birleşik Krallık'tan 2.000'den fazla canlı radyo.">
+<meta property="og:description" content="Türkiye, Almanya ve Birleşik Krallık'tan 6.000'den fazla canlı radyo.">
 <meta property="og:image" content="https://seferyurtoglu-dotcom.github.io/frekans-radyo/icon-512.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png?v=2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Freequence">
@@ -23,11 +23,14 @@
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
+<div class="pull" id="pull" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/></svg></div>
+<div class="toast" id="toast" role="status"></div>
 <header class="wrap top">
-  <h1 class="brand"><img src="mark.svg" alt="" width="38" height="34"><span><b>Free</b>quence</span> <small>FM · TR &amp; UK</small></h1>
+  <h1 class="brand"><button id="refresh" aria-label="Freequence, yenile"><img src="mark.svg" alt="" width="38" height="34"><span><b>Free</b>quence</span></button> <small>FM · TR DE UK</small></h1>
   <div class="seg" role="group" aria-label="Ülke" id="countries">
     <button data-c="ALL">Hepsi</button>
-    <button data-c="TR">Türkiye</button>
+    <button data-c="TR" aria-label="Türkiye"><span class="long">Türkiye</span><span class="short">TR</span></button>
+    <button data-c="DE" aria-label="Almanya"><span class="long">Almanya</span><span class="short">DE</span></button>
     <button data-c="GB">UK</button>
   </div>
 </header>
