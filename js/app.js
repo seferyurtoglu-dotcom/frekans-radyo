@@ -160,7 +160,7 @@ function nextLogo(img) {
   if (i < list.length) { img.dataset.i = i; img.src = list[i]; } else img.remove();
 }
 document.addEventListener("error", e => { if (e.target.matches?.(".logo img")) nextLogo(e.target); }, true);
-document.addEventListener("load", e => { const t = e.target; if (t.matches?.(".logo img")) t.naturalWidth && t.naturalWidth < 24 ? nextLogo(t) : t.classList.add("ok"); }, true);
+document.addEventListener("load", e => { const t = e.target; if (t.matches?.(".logo img")) t.naturalWidth && t.naturalWidth < 24 ? nextLogo(t) : (t.classList.add("ok"), t.closest("#artLogo") && showLockScreen()); }, true);
 
 /* ---------- Player ---------- */
 let state = "idle";
@@ -231,9 +231,20 @@ function showTrack(t, found = null) {
   $("songLinks").hidden = !t; $("apple").hidden = !found?.link; if (found?.link) $("apple").href = found.link;
   if (t) $("youtube").href = "https://www.youtube.com/results?search_query=" + encodeURIComponent(`${artist} ${title}`);
   showClip();
-  if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: title || s.name, artist: t ? artist || s.name : s.region || COUNTRIES[s.cc].name, album: t ? s.name : "Freequence FM",
-    // Only one picture: phones pick by size and would prefer the icon over a cover. Station logos are too small for a lock screen.
-    artwork: [found?.cover ? { src: found.cover, sizes: "600x600" } : { src: new URL("icon-512.png?v=2", location.href).href, sizes: "512x512", type: "image/png" }] });
+  showLockScreen();
+}
+/**
+ * What the phone shows outside the app. Phones take one picture and use it everywhere, so it is chosen here:
+ * the cover, else the station's logo when it is large and square enough, else our own.
+ */
+function showLockScreen() {
+  if (!("mediaSession" in navigator)) return;
+  const s = onScreen, t = track, img = $("artLogo").querySelector("img.ok");
+  const w = img?.naturalWidth, h = img?.naturalHeight;
+  const usable = Math.min(w, h) >= 96 && Math.max(w, h) / Math.min(w, h) < 1.3 && !/\.svg(\?|$)/i.test(img.src);
+  const picture = art?.cover ? { src: art.cover, sizes: "600x600" } : usable ? { src: img.src, sizes: `${w}x${h}` }
+    : { src: new URL("icon-512.png?v=2", location.href).href, sizes: "512x512", type: "image/png" };
+  navigator.mediaSession.metadata = new MediaMetadata({ title: art?.title || t?.title || s.name, artist: t ? art?.artist || t.artist || s.name : s.region || COUNTRIES[s.cc].name, album: t ? s.name : "Freequence FM", artwork: [picture] });
 }
 async function showClip() {
   const v = $("clip"), t = track;
@@ -243,7 +254,7 @@ async function showClip() {
   if (!url || t !== track || !$("stage").open) return;
   v.src = url; v.play().then(() => { v.hidden = false; }, () => {});   // always silent: the sound is the radio's
 }
-$("nowOpen").addEventListener("click", () => { openPanel(false); $("stage").showModal(); showClip(); });
+$("nowOpen").addEventListener("click", () => { openPanel(false); $("stage").showModal(); $("stage").focus(); showClip(); });
 $("stageClose").addEventListener("click", () => $("stage").close());
 $("stage").addEventListener("close", showClip);
 $("stagePp").addEventListener("click", () => $("pp").click());

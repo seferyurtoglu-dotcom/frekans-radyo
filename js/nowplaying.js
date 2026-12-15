@@ -122,12 +122,14 @@ export function isMatch(track, hit) {
   return song.length > 0 && song.every(w => said.has(w)) && (!track.artist || artist.some(w => said.has(w)));
 }
 const cache = new Map();
+// Apple answers an iPhone's browser with a jump to the Music app instead of results, unless the app gives its own name.
+const APPLE = /iPhone|iPad|iPod/.test(globalThis.navigator?.userAgent || "") ? { "User-Agent": "FreequenceFM/1.0" } : {};
 async function search(track, entity, cc) {
   const key = [entity, cc, fold(track.artist), fold(track.title)].join("|");
   if (cache.has(key)) return cache.get(key);
   const term = `${track.artist} ${track.title}`.replace(/[\[(].*?[\])]/g, " ").replace(/[&,;/]|\b(feat|ft)\b\.?/gi, " ").replace(/\s+/g, " ").trim();
   try {
-    const r = await fetch(`https://itunes.apple.com/search?media=music&entity=${entity}&limit=8&country=${cc.toLowerCase()}&term=${encodeURIComponent(term)}`, { signal: AbortSignal.timeout(8000), referrerPolicy: "no-referrer" });
+    const r = await fetch(`https://itunes.apple.com/search?media=music&entity=${entity}&limit=8&country=${cc.toLowerCase()}&term=${encodeURIComponent(term)}`, { headers: APPLE, signal: AbortSignal.timeout(8000), referrerPolicy: "no-referrer" });
     if (!r.ok) return null;
     const hit = (await r.json()).results.find(h => isMatch(track, h)) || null;
     cache.set(key, hit); return hit;
