@@ -61,6 +61,8 @@ input[type=search],select{width:100%;font:inherit;color:var(--fg);background:var
 .st.playing{background:var(--accent-soft)}.st.playing .name{color:var(--accent)}
 .st.dead .logo,.st.dead .name{opacity:.55}
 .go{flex:1;min-width:0;display:flex;gap:12px;align-items:center;padding:10px 0 10px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;border-radius:16px}
+.st{content-visibility:auto;contain-intrinsic-size:auto 74px}
+select.on{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .logo{position:relative;flex:none;width:54px;height:54px;border-radius:12px;background:var(--accent-soft);display:grid;place-items:center;font:700 16px var(--display);color:var(--accent);overflow:hidden}
 .logo>span{width:66%;height:66%;background:url(mark.svg) center/contain no-repeat}
 .logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;padding:3px;opacity:0;transition:opacity .2s}
@@ -134,10 +136,16 @@ input[type=search],select{width:100%;font:inherit;color:var(--fg);background:var
 .ctl{display:flex;align-items:center;justify-content:center;gap:26px}
 .ctl .pp{width:68px;height:68px}.ctl .pp svg{width:32px;height:32px}
 [data-theme="light"] .glow{opacity:.25}
+.st .go[href]{color:inherit;text-decoration:none}
+#recSong.busy{color:var(--accent);font-variant-numeric:tabular-nums}
+.tabs .rec::before{content:"";display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:50%;background:var(--accent)}
+.recbox{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 8px;margin-top:12px;padding:8px 8px 12px 14px;background:var(--panel);border-radius:16px}
+.recbox[hidden]{display:none}.recbox strong{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.recbox audio{grid-column:1/-1;width:100%}
+.st .logo img.cover{padding:0;object-fit:cover}
 .links{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
 @media (max-width:760px){
   .finder .wrap{grid-template-columns:minmax(0,1fr)}
-  .tabs{display:flex}.tabs button{flex:1}
+  .tabs{display:flex}.tabs button{flex:auto;padding-inline:6px}
   .filters{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
   .filters select{width:100%;font-size:14px}
 }

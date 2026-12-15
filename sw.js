@@ -1,6 +1,6 @@
 // Keeps the app itself available offline. Station data is cached by js/app.js; streams always come from the network.
-const CACHE = "frekans-v5";
-const SHELL = ["./", "app.css", "js/theme.js", "js/app.js", "js/data.js", "js/sources.js", "js/player.js", "js/nowplaying.js", "manifest.webmanifest", "icon.svg", "mark.svg", "icon-192.png", "icon-512.png",
+const CACHE = "frekans-v6";
+const SHELL = ["./", "app.css", "js/theme.js", "js/app.js", "js/data.js", "js/sources.js", "js/player.js", "js/nowplaying.js", "js/recorder.js", "manifest.webmanifest", "icon.svg", "mark.svg", "icon-192.png", "icon-512.png",
   ...["inter", "space-grotesk", "jetbrains-mono"].flatMap(f => [`fonts/${f}-latin.woff2`, `fonts/${f}-latin-ext.woff2`])];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {

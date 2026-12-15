@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fold, cleanName, quality, regionOf, genreOf, repairUrl, orderStreams, lighterStream, buildStations, filterStations } from "../js/data.js";
+import { fold, cleanName, quality, regionOf, genreOf, repairUrl, orderStreams, lighterStream, buildStations, filterStations, countChoices } from "../js/data.js";
+import { soundOfTs, withoutTag, soundType } from "../js/recorder.js";
 
 let n = 0;
 const raw = o => ({ stationuuid: "id" + ++n, name: "X", url: "https://a.example/" + n, codec: "MP3", bitrate: 128, tags: "", state: "", language: "", votes: 0, clickcount: 1, ...o });
@@ -84,4 +85,24 @@ test("one stream listed under many advertising names is one station and does not
 test("a large country does not push a small one down the shared list", () => {
   const l = buildStations({ DE: [1, 2, 3, 4].map(i => raw({ name: "D" + i, url: "https://x/d" + i, clickcount: 100 })), TR: [raw({ name: "T", url: "https://x/t", clickcount: 60 })] });
   assert.equal(filterStations(l)[0].name, "T");
+});
+test("the number next to a choice is the number of stations it gives, whatever else is chosen", () => {
+  const l = buildStations({ TR: [raw({ name: "A", language: "english", tags: "pop", url: "https://x/1" }), raw({ name: "B", language: "english", tags: "rock", url: "https://x/2" }), raw({ name: "C", language: "turkish", tags: "pop", url: "https://x/3" })] });
+  for (const other of [{}, { genre: "Pop" }, { q: "b" }]) {
+    const n = countChoices(l, { country: "TR", ...other });
+    for (const [key, m] of Object.entries(n)) for (const [v, c] of m) assert.equal(c, filterStations(l, { country: "TR", ...other, [key]: v }).length, key + v);
+  }
+});
+test("Turkish stations abroad are found under Turkish even when the directory does not say so", () => {
+  const home = "https://www.metropol.example/";
+  const l = buildStations({ DE: [raw({ name: "Türkiyem FM", language: "german" }), raw({ name: "M Berlin", language: "turkish", homepage: home }), raw({ name: "M Bremen", language: "turkish", homepage: home }), raw({ name: "M Hessen", homepage: home }), raw({ name: "Bayern 3" })] });
+  assert.deepEqual(filterStations(l, { lang: "Türkçe", sort: "name" }).map(s => s.name), ["M Berlin", "M Bremen", "M Hessen", "Türkiyem FM"]);
+});
+test("sound is taken out of TS segments and tags are skipped", () => {
+  const ts = new Uint8Array(376).fill(0xff), adts = [0xff, 0xf1, 1, 2, 3];
+  ts.set([0x47, 0x41, 0x00, 0x10, 0, 0, 1, 0xc0, 0, 0, 0x80, 0x80, 5, 0, 0, 0, 0, 0, ...adts]); ts.set([0x47, 0x01, 0x01, 0x10], 188);   // the second packet belongs to something else
+  const out = soundOfTs(ts);
+  assert.deepEqual([...out.slice(0, 5)], adts); assert.equal(out.length, 188 - 18);
+  assert.equal(soundType(out), "audio/aac"); assert.equal(soundType(new Uint8Array([0xff, 0xfb, 0x90])), "audio/mpeg");
+  assert.deepEqual([...withoutTag(new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 2, 9, 9, ...adts]))], adts);
 });

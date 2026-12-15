@@ -82,8 +82,11 @@ const LANGS = {
   "Gucaratça": "gujarati", "Felemenkçe": "dutch", "Ermenice": "armenian", "Türkmence": "turkmen", "Bulgarca": "bulgarian",
 };
 const LANG_OF = new Map(Object.entries(LANGS).flatMap(([label, list]) => list.split(",").map(t => [t, label])));
-function languages(raw, cc) {
+// Words that give away a Turkish station abroad; its record often says nothing, or just the country's language.
+const TURKISH = /^(radyo\p{L}*|turk|turku\p{L}*|turkiye\p{L}*|turkce|turkish|turkey|turkisch\p{L}*|arabesk|ilahi|anadolu|gurbet\p{L}*)$/u;
+function languages(raw, cc, own) {
   const out = [...new Set(String(raw || "").split(/[,;/،]/).map(l => LANG_OF.get(words(l).join(" "))).filter(Boolean))];
+  if (cc !== "TR" && own.some(w => TURKISH.test(w)) && !out.includes("Türkçe")) return ["Türkçe", ...out];
   // Half of the records leave this blank; the country's own language is the right guess for almost all of them.
   return out.length ? out : [COUNTRIES[cc].lang];
 }
@@ -183,7 +186,7 @@ function parse(s, cc) {
   const icon = hijacked(s.favicon) || hijacked(s.homepage) ? "" : webUrl(s.favicon).replace(/^http:/i, "https:"), host = hostOf(site);
   const region = regionOf(s.state, cc) || regionInWords(words(name).concat(rawTags.map(fold)), cc);
   return {
-    id: s.stationuuid, name, cc, region, langs: languages(s.language, cc), genres: genres.length ? genres : genresInName(name), rawTags,
+    id: s.stationuuid, name, cc, region, langs: languages(s.language, cc, words(name).concat(rawTags.flatMap(words))), silent: !s.language, genres: genres.length ? genres : genresInName(name), rawTags,
     // Names padded with signs or keywords to climb the directory's lists do not deserve the place they get there.
     pop: ((+s.clickcount || 0) + (+s.votes || 0) / 20) / (/^\s*[#*_~=>|-]/.test(s.name) || name.length > 60 ? 4 : 1), home: site,
     logos: [icon, host && `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`].filter(Boolean),
@@ -254,11 +257,23 @@ export function buildStations(rawByCountry, replacements = [], qualities = [], c
     if (genres) st.genres = genres;
     if (logo) st.logos = uniq([logo, ...st.logos]);
   }
-  const out = [...groups.values()].flat().map(finish), total = {};
+  const out = [...groups.values()].flat(), total = {};
+  shareLanguages(out); out.forEach(finish);
   // The directory counts clicks worldwide. Measure each station against its own country, or the largest country fills the list.
   for (const s of out) total[s.cc] = (total[s.cc] || 0) + s.pop;
   for (const s of out) s.pop = Math.round(s.pop / (total[s.cc] || 1) * 1e6);
   return out;
+}
+/** A station that does not tell its language speaks what the others on the same website speak, if those agree. */
+function shareLanguages(list) {
+  const sites = new Map();
+  for (const s of list) if (!s.silent && s.home) sites.set(hostOf(s.home), [...(sites.get(hostOf(s.home)) || []), s]);
+  for (const s of list) {
+    const others = s.silent && s.home && sites.get(hostOf(s.home)) || [];
+    const common = others.length > 1 ? others[0].langs.filter(l => others.every(o => o.langs.includes(l))) : [];
+    if (common.length) s.langs = common;
+    delete s.silent;
+  }
 }
 function finish(s) {
   s.streams = orderStreams(s.streams);
@@ -271,18 +286,43 @@ function finish(s) {
 }
 
 /* ---------- Filtering ---------- */
-export function filterStations(list, { country = "ALL", q = "", region = "", lang = "", genre = "", sort = "pop", dead = () => false } = {}) {
-  const tokens = fold(q).split(/\s+/).filter(Boolean), phrase = tokens.join(" ");
-  const out = list.filter(s => (country === "ALL" || s.cc === country) && (!region || s.region === region) && (!lang || s.langs.includes(lang)) &&
-    (!genre || s.genres.includes(genre)) && tokens.every(t => s.hay.includes(t)));
-  const byName = (a, b) => a.name.localeCompare(b.name, "tr");
-  if (sort === "name") return out.sort(byName);
-  // When searching, a match in the name beats a match in a tag.
-  const score = new Map(out.map(s => { const n = fold(s.name); return [s, (dead(s) ? -10 : 0) + (!phrase ? 0 : n.startsWith(phrase) ? 2 : tokens.every(t => n.includes(t)) ? 1 : 0)]; }));
-  return out.sort((a, b) => score.get(b) - score.get(a) || (sort === "quality" ? b.q - a.q : 0) || b.pop - a.pop || byName(a, b));
+const collator = new Intl.Collator("tr");   // many times faster than localeCompare
+export const byName = (a, b) => collator.compare(a.name, b.name);
+const tokensOf = q => fold(q).split(/\s+/).filter(Boolean);
+
+const ORDER = { pop: (a, b) => b.pop - a.pop || byName(a, b), name: byName, quality: (a, b) => b.q - a.q || b.pop - a.pop || byName(a, b) };
+const sorted = new WeakMap();
+/** Sorting thousands of stations is the slow part, so each order is made once per list and then only filtered. */
+function inOrder(list, sort) {
+  const made = sorted.get(list) || {}; sorted.set(list, made);
+  return made[sort] ||= [...list].sort(ORDER[sort]);
 }
-export function countBy(list, pick) {
-  const m = new Map();
-  for (const s of list) for (const v of [].concat(pick(s))) if (v) m.set(v, (m.get(v) || 0) + 1);
-  return m;
+export function filterStations(list, { country = "ALL", q = "", region = "", lang = "", genre = "", sort = "pop", dead = () => false } = {}) {
+  const tokens = tokensOf(q), phrase = tokens.join(" ");
+  const out = inOrder(list, sort).filter(s => (country === "ALL" || s.cc === country) && (!region || s.region === region) && (!lang || s.langs.includes(lang)) &&
+    (!genre || s.genres.includes(genre)) && tokens.every(t => s.hay.includes(t)));
+  if (sort === "name") return out;
+  // When searching, a match in the name beats a match in a tag. Stations that just failed go last.
+  const groups = [[], [], [], []];
+  for (const s of out) {
+    const n = phrase && fold(s.name);
+    groups[dead(s) ? 3 : !phrase || n.startsWith(phrase) ? 0 : tokens.every(t => n.includes(t)) ? 1 : 2].push(s);
+  }
+  return groups.flat();
+}
+/**
+ * How many stations each choice would leave, given everything else that is chosen. A station counts for a menu
+ * when nothing but that menu's own choice rules it out, so the number shown is the number you get.
+ */
+export function countChoices(list, { country = "ALL", q = "", region = "", lang = "", genre = "" } = {}) {
+  const tokens = tokensOf(q), out = { region: new Map(), lang: new Map(), genre: new Map() };
+  const add = (m, v) => v && m.set(v, (m.get(v) || 0) + 1);
+  for (const s of list) {
+    if ((country !== "ALL" && s.cc !== country) || !tokens.every(t => s.hay.includes(t))) continue;
+    const r = !region || s.region === region, l = !lang || s.langs.includes(lang), g = !genre || s.genres.includes(genre);
+    if (l && g) add(out.region, s.region);
+    if (r && g) for (const v of s.langs) add(out.lang, v);
+    if (r && l) for (const v of s.genres) add(out.genre, v);
+  }
+  return out;
 }

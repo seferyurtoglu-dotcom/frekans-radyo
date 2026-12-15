@@ -203,3 +203,11 @@ export const HTTPS_HOSTS = new Set((
   "rt1.radio rtlradio.de saw-musikwelt.de schlagerparadies.de schlagerplanetradio.com silvacast.com slotex.pl:7770 soundstorm-radio.com spcast.eu spreeradio.de sr.de " +
   "starfm.de stream.vip stream24.net streamabc.net streamguys1.com streamonkey.net streamplus.de streamtheworld.com sunshine-live.de swr.de tb-group.fm technobase.fm " +
   "theholyroger.com thewaveradio.de toggo.de trancebase.fm uni-bonn.de wdr.de weihnachtsmusik.fm").split(" "));
+
+// Stations the directory does not have at all, written like its own records. Addresses come from the stations' own websites (December 2026).
+export const MISSING = { GB: [
+  { stationuuid: "freequence-ltr", name: "Londra Türk Radyosu", url: "https://s2.radio.co/s899a861e2/listen", codec: "MP3", bitrate: 128, homepage: "https://londraturkradyosu.com/",
+    favicon: "https://londraturkradyosu.com/wp-content/uploads/2026/12/cropped-londonturkishradio-192x192.png", tags: "türkçe pop,community radio,london turkish radio,ltr", language: "turkish", state: "London", clickcount: 5 },
+  { stationuuid: "freequence-bizimfm", name: "Bizim FM Londra", url: "https://ozelip547.yayintescil.com:7002/;", codec: "AAC+", bitrate: 64, homepage: "https://www.bizimfm.co.uk/",
+    favicon: "", tags: "türkçe pop,community radio", language: "turkish", state: "London", clickcount: 5 },
+] };

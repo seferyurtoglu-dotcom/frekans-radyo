@@ -42,6 +42,7 @@
       <button data-v="all">Tümü</button>
       <button data-v="fav">Favoriler</button>
       <button data-v="recent">Son dinlenen</button>
+      <button data-v="songs">Kayıtlarım</button>
     </div>
     <div class="tags" id="tags" role="group" aria-label="Türler"></div>
   </div>
@@ -49,10 +50,12 @@
 
 <main class="wrap">
   <div class="banner" id="banner" role="alert" hidden><span></span> <button class="link" id="retry">Yeniden dene</button></div>
+  <section class="recbox" id="recBox" aria-label="Kayıt" hidden><strong id="recName"></strong><button class="link" id="recExport">Dosyayı aktar</button><button class="icon" id="recClose" aria-label="Kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button><audio id="recAudio" controls preload="metadata"></audio></section>
   <section id="railBox" hidden><h2 class="railhead" id="railHead"></h2><div class="rail" id="rail"></div></section>
   <div class="meta">
     <span id="count" role="status">İstasyonlar yükleniyor…</span>
     <button class="link" id="clear" hidden>Filtreleri temizle</button>
+    <button class="link" id="shareSongs" hidden>Listeyi paylaş</button>
     <div class="filters" id="filters">
       <select id="region" aria-label="Bölge / şehir"></select>
       <select id="lang" aria-label="Dil"></select>
@@ -104,7 +107,7 @@
       <button class="pp" id="stagePp" aria-label="Çal"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5v14l11-7z"/><path class="i-pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
       <button class="icon" id="next" aria-label="Sonraki istasyon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
     </div>
-    <div class="links" id="songLinks" hidden><a class="chip" id="youtube" target="_blank" rel="noopener noreferrer">YouTube'da izle</a><a class="chip" id="apple" target="_blank" rel="noopener noreferrer">Apple Music'te aç</a></div>
+    <div class="links"><button class="chip" id="recSong" hidden></button><button class="chip" id="saveSong" hidden></button><a class="chip" id="youtube" target="_blank" rel="noopener noreferrer">YouTube'da izle</a><a class="chip" id="apple" target="_blank" rel="noopener noreferrer">Apple Music'te aç</a></div>
   </div>
 </dialog>
 </body>

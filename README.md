@@ -16,6 +16,7 @@ Türkiye, Almanya ve Birleşik Krallık radyolarını bölge, tür ve dile göre
 | `js/player.js` | Yayını açar, yedek yayına geçer, kopunca yeniden bağlanır, sesi işler |
 | `js/nowplaying.js` | Çalan şarkının adını okur, kapağını ve klip önizlemesini bulur (Apple'ın açık araması) |
 | `server/now-playing.js` | İsteğe bağlı yardımcı servis: tarayıcının okuyamadığı şarkı adlarını okur |
+| `js/recorder.js` | Yayını kişisel dinleme için telefona kaydeder; ses cihazdan çıkmaz |
 | `js/app.js` | Arayüz, favoriler, uyku zamanlayıcısı |
 | `sw.js` | Uygulamayı çevrimdışı da açılır tutar |
 | `vendor/` | [hls.js](https://github.com/video-dev/hls.js) 1.7.5 (Apache-2.0), yalnızca HLS yayınlarda yüklenir |

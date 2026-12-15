@@ -1,15 +1,17 @@
-import { buildStations, filterStations, countBy, fold, streamLabel, COUNTRIES } from "./data.js";
-import { SOURCES, QUALITIES, CORRECTIONS } from "./sources.js";
+import { buildStations, filterStations, countChoices, fold, streamLabel, COUNTRIES } from "./data.js";
+import { SOURCES, QUALITIES, CORRECTIONS, MISSING } from "./sources.js";
+import { record, recording, removeRecording } from "./recorder.js";
 import { createPlayer, SOUNDS } from "./player.js";
 import { createNowPlaying, findCover, findClip } from "./nowplaying.js";
 
 const $ = id => document.getElementById(id);
-const PAGE = 60;
+const PAGE = 30;
 const DAY = 864e5;
 const store = {
   get(k, d) { try { const v = localStorage.getItem("frekans:" + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem("frekans:" + k, JSON.stringify(v)); } catch {} },
 };
+const collate = new Intl.Collator("tr").compare;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const press = (root, on) => root.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", on(b)));
 
@@ -39,7 +41,7 @@ async function api(path, timeout = 25000) {
   throw last;
 }
 // The raw lists are over 3 MB, so the cleaned result is kept and refreshed in the background twice a day.
-const DATA_KEY = "stations-v6.json";
+const DATA_KEY = "stations-v7.json";
 async function readCache() { try { const r = await (await caches.open("frekans-data")).match(DATA_KEY); return r && await r.json(); } catch { return null; } }
 async function writeCache(v) { try { await (await caches.open("frekans-data")).put(DATA_KEY, new Response(JSON.stringify(v))); } catch {} }
 
@@ -54,7 +56,7 @@ async function load(force = false) {
   const codes = Object.keys(COUNTRIES), got = await Promise.allSettled(codes.map(cc => api(`/json/stations/bycountrycodeexact/${cc}${q}`)));
   const ok = got.filter(r => r.status === "fulfilled").length;
   if (ok === codes.length || (ok && !cached)) {
-    const list = buildStations(Object.fromEntries(codes.map((cc, i) => [cc, got[i].value || []])), SOURCES, QUALITIES, CORRECTIONS);
+    const list = buildStations(Object.fromEntries(codes.map((cc, i) => [cc, (got[i].value || []).concat(MISSING[cc] || [])])), SOURCES, QUALITIES, CORRECTIONS);
     if (ok === codes.length) writeCache({ at: Date.now(), list });
     use(list);
   }
@@ -68,7 +70,7 @@ async function load(force = false) {
 function use(list) {
   const firstTime = !ready;
   all = list; ready = true; byId = new Map(all.flatMap(s => s.ids.map(id => [id, s])));
-  keepSaved(); buildFilters();
+  keepSaved(); dropForeignChoices();
   // A background refresh must not pull the list from under the listener's finger.
   if (firstTime || scrollY < 200) render();
   if (firstTime) openInitial();
@@ -80,25 +82,35 @@ function openInitial() {
 }
 
 /* ---------- Filters ---------- */
+const chosen = () => ({ country, genre, q: $("q").value, region: $("region").value, lang: $("lang").value });
+const setHtml = (el, html) => { if (el.source !== html) el.innerHTML = el.source = html; };   // rebuilding menus is slow on phones
+/** The menus show only choices that lead somewhere, with the number of stations they will really give. */
 function buildFilters() {
-  const base = all.filter(s => country === "ALL" || s.cc === country);
-  const fill = (sel, m, label) => {
-    const prev = sel.value, opts = [...m].sort((a, b) => a[0].localeCompare(b[0], "tr"));
-    sel.innerHTML = `<option value="">${label}</option>` + opts.map(([v, n]) => `<option value="${esc(v)}">${esc(v)} (${n})</option>`).join("");
-    sel.value = m.has(prev) ? prev : "";
+  const now = chosen(), count = countChoices(all, now);
+  const fill = (sel, m, value, label) => {
+    if (value && !m.has(value)) m.set(value, 0);
+    const opts = [...m].sort((a, b) => collate(a[0], b[0]));
+    setHtml(sel, `<option value="">${label}</option>` + opts.map(([v, n]) => `<option value="${esc(v)}">${esc(v)} (${n})</option>`).join(""));
+    sel.value = value; sel.classList.toggle("on", !!value);
   };
-  fill($("region"), countBy(base, s => s.region), "Tüm bölgeler");
-  fill($("lang"), countBy(base, s => s.langs), "Tüm diller");
-  const genres = [...countBy(base, s => s.genres)].filter(([g, n]) => n >= 3 || g === genre).sort((a, b) => b[1] - a[1]);
-  if (!genres.some(([g]) => g === genre)) genre = "";
-  $("tags").innerHTML = [["", 0], ...genres].map(([g, n]) =>
-    `<button class="chip" data-t="${esc(g)}" aria-pressed="${g === genre}">${g ? `${esc(g)}<span class="n">${n}</span>` : "Tüm türler"}</button>`).join("");
+  fill($("region"), count.region, now.region, "Tüm bölgeler");
+  fill($("lang"), count.lang, now.lang, "Tüm diller");
+  if (genre && !count.genre.has(genre)) count.genre.set(genre, 0);
+  const least = now.q || now.region || now.lang ? 1 : 3;
+  const genres = [...count.genre].filter(([g, n]) => n >= least || g === genre).sort((a, b) => b[1] - a[1] || collate(a[0], b[0]));
+  setHtml($("tags"), [["", 0], ...genres].map(([g, n]) => `<button class="chip" data-t="${esc(g)}">${g ? `${esc(g)}<span class="n">${n}</span>` : "Tüm türler"}</button>`).join(""));
+  press($("tags"), b => b.dataset.t === genre);
+}
+/** Choices made for one country may not exist in the next one; those are dropped. */
+function dropForeignChoices() {
+  const here = countChoices(all, { country });
+  for (const id of ["region", "lang"]) if (!here[id].has($(id).value)) $(id).value = "";
+  if (!here.genre.has(genre)) genre = "";
 }
 function visible() {
-  const q = $("q").value;
-  if (view === "all") return filterStations(all, { country, q, genre, region: $("region").value, lang: $("lang").value, sort: $("sort").value, dead: isDead });
+  if (view === "all") return filterStations(all, { ...chosen(), sort: $("sort").value, dead: isDead });
   // Saved lists are short and keep their own order, so only the search box applies to them.
-  const tokens = fold(q).split(/\s+/).filter(Boolean);
+  const tokens = fold($("q").value).split(/\s+/).filter(Boolean);
   return lookup(view === "fav" ? favs : recent).filter(s => tokens.every(t => s.hay.includes(t)));
 }
 
@@ -116,7 +128,9 @@ const card = s => `<div class="st${player.station?.id === s.id ? " playing" : ""
 
 function render() {
   if (!ready) return;
-  current = visible(); renderRail();
+  if (view === "songs") return renderSongs();   // `current` stays a station list: next and previous use it
+  $("shareSongs").hidden = true;
+  current = visible(); renderRail(); if (view === "all") buildFilters();
   const empty = { fav: "Henüz favori yok. Bir istasyonun yanındaki yıldıza dokunun.", recent: "Henüz bir şey dinlemediniz.", all: "Bu filtrelere uyan istasyon yok." };
   $("count").textContent = `${current.length.toLocaleString("tr")} istasyon`;
   $("list").innerHTML = current.length ? current.slice(0, shown).map(card).join("")
@@ -132,7 +146,7 @@ function renderRail() {
   $("railBox").hidden = !!filtering || !ready; if (filtering || !ready) return;
   const mine = lookup([...recent, ...favs]).slice(0, 12);
   $("railHead").textContent = mine.length > 2 ? "Dinlemeye devam et" : "Öne çıkanlar";
-  $("rail").innerHTML = (mine.length > 2 ? mine : filterStations(all, { country, dead: isDead }).slice(0, 12)).map(s =>
+  $("rail").innerHTML = (mine.length > 2 ? mine : $("sort").value === "pop" ? current.slice(0, 12) : filterStations(all, { country, dead: isDead }).slice(0, 12)).map(s =>
     `<button class="tile${player.station?.id === s.id ? " playing" : ""}" data-id="${esc(s.id)}">${logo(s)}<span class="name">${esc(s.name)}</span><span class="sub">${esc(s.genres[0] || s.region || COUNTRIES[s.cc].name)}</span></button>`).join("");
 }
 /** Updates cards in place; rebuilding the list would make logos flash and lose keyboard focus. */
@@ -162,6 +176,97 @@ function nextLogo(img) {
 document.addEventListener("error", e => { if (e.target.matches?.(".logo img")) nextLogo(e.target); }, true);
 document.addEventListener("load", e => { const t = e.target; if (t.matches?.(".logo img")) t.naturalWidth && t.naturalWidth < 24 ? nextLogo(t) : (t.classList.add("ok"), t.closest("#artLogo") && showLockScreen()); }, true);
 
+/* ---------- Saved songs: only names and links, kept on this device ---------- */
+let mySongs = store.get("songs", []);
+const songKey = t => fold(`${t.artist}|${t.title}`);
+const onYoutube = t => "https://www.youtube.com/results?search_query=" + encodeURIComponent(`${t.artist} ${t.title}`);
+const savedSong = t => t && mySongs.find(x => x.keys.includes(songKey(t)));
+function keepSongs() { store.set("songs", mySongs); showSave(); if (view === "songs") render(); }
+function showSave() { const on = !!savedSong(track); $("saveSong").textContent = on ? "✓ Şarkılarımda" : "♥ Şarkıyı kaydet"; $("saveSong").setAttribute("aria-pressed", on); }
+/** The station's spelling and Apple's may differ; both are remembered, so the same song is not saved twice. */
+function songNow() {
+  const t = { artist: art?.artist || track.artist, title: art?.title || track.title };
+  return { ...t, keys: [...new Set([songKey(track), songKey(t)])], cover: art?.cover?.replace("600x600bb", "200x200bb") || "", link: art?.link || "", station: onScreen.name, at: Date.now() };
+}
+const visibleSongs = () => { const tokens = fold($("q").value).split(/\s+/).filter(Boolean); return mySongs.filter(t => tokens.every(w => fold(`${t.artist} ${t.title} ${t.station}`).includes(w))); };
+const songCard = t => `<div class="st" data-song="${esc(t.keys[0])}">
+  <a class="go" href="${esc(t.link || onYoutube(t))}" target="_blank" rel="noopener noreferrer"><span class="logo" aria-hidden="true"><span></span>${t.cover ? `<img class="cover ok" alt="" loading="lazy" src="${esc(t.cover)}">` : ""}</span><span class="info"><span class="name">${esc(t.title)}</span><span class="sub"><span class="txt">${esc([t.artist, t.station].filter(Boolean).join(" · "))}</span></span></span></a>
+  <a class="icon" href="${esc(onYoutube(t))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(t.title)}: YouTube'da izle"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3.5"/><path d="m10.5 9.5 4 2.5-4 2.5z"/></svg></a>
+  <button class="icon drop" aria-label="${esc(t.title)}: listeden çıkar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>`;
+function renderSongs() {
+  const list = visibleSongs(), tokens = fold($("q").value).split(/\s+/).filter(Boolean), tapes = recs.filter(r => tokens.every(w => fold(r.name).includes(w)));
+  $("count").textContent = [tapes.length && `${tapes.length} kayıt`, `${list.length.toLocaleString("tr")} şarkı`].filter(Boolean).join(" · ");
+  $("list").innerHTML = tapes.map(recCard).join("") + list.map(songCard).join("") || `<div class="empty">${mySongs.length || recs.length ? "Aramaya uyan bir şey yok." : "Henüz kayıt yok. Radyo çalarken alttaki çubuğa dokunun: “Yayını kaydet” programı telefona kaydeder, “Şarkıyı kaydet” şarkının adını ve bağlantısını saklar."}</div>`;
+  $("railBox").hidden = $("filters").hidden = $("tags").hidden = $("more").hidden = true;
+  $("clear").hidden = !$("q").value; $("shareSongs").hidden = !list.length;
+}
+
+/* Recorded broadcasts: kept on this phone, play without internet */
+let recs = store.get("recs", []), taking = null, playingRec = null, recBlob = null;
+const clock = ms => { const n = Math.floor(ms / 1000), h = Math.floor(n / 3600), two = x => String(x).padStart(2, "0"); return (h ? h + ":" + two(Math.floor(n / 60) % 60) : Math.floor(n / 60)) + ":" + two(n % 60); };
+const keepRecs = () => { store.set("recs", recs); if (view === "songs") render(); };
+const when = t => new Date(t).toLocaleString("tr", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const recCard = r => `<div class="st${playingRec === r ? " playing" : ""}" data-rec="${esc(r.id)}">
+  <button class="go" data-play="${esc(r.id)}"><span class="logo" aria-hidden="true"><span></span>${r.logo ? `<img class="ok" alt="" src="${esc(r.logo)}">` : ""}</span><span class="info"><span class="name">${esc(r.name)}</span><span class="sub"><span class="txt">${taking?.rec === r ? "Kaydediliyor" : [when(r.at), clock(r.ms), Math.max(1, Math.round(r.bytes / 1e6)) + " MB"].join(" · ")}</span></span></span></button>
+  <button class="icon drop" aria-label="${esc(r.name)}: kaydı sil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>`;
+function showRec() {
+  const b = $("recSong"), other = taking && taking.rec.station !== onScreen?.id;
+  b.hidden = !onScreen; b.classList.toggle("busy", !!taking);
+  b.textContent = taking ? `■ Kaydı bitir ${taking.job.started ? clock(Date.now() - taking.job.started) : "…"}${other ? ` (${taking.rec.name})` : ""}` : "● Yayını kaydet";
+  $("views").querySelector("[data-v=songs]").classList.toggle("rec", !!taking);
+}
+async function takeRec() {
+  if (taking) return taking.job.stop();
+  const s = onScreen, now = player.stream, rec = { id: crypto.randomUUID?.() || String(Date.now()), station: s.id, name: s.name, logo: $("artLogo").querySelector("img.ok")?.src || "", at: Date.now(), parts: 0, ms: 0, bytes: 0, type: "" };
+  const job = record(rec.id, [now, ...s.streams.filter(x => x !== now)].filter(Boolean), p => { if (!rec.parts) recs = [rec, ...recs]; Object.assign(rec, p); keepRecs(); });
+  taking = { rec, job, timer: setInterval(showRec, 1000) }; showRec();
+  let said;
+  try { said = (await job.done).complete ? "Kayıt telefonda, internetsiz çalar" : "Telefonda yer kalmadı, kayıt buraya kadar"; }
+  catch (e) { said = e.name === "QuotaExceededError" ? "Telefonda yer yok" : "Bu radyo kayda izin vermiyor"; }
+  clearInterval(taking.timer); taking = null; showRec(); keepRecs(); toast(said);
+}
+$("recSong").addEventListener("click", takeRec);
+async function playRec(r) {
+  if (!r) return;
+  const a = $("recAudio");
+  if (playingRec === r && a.src) return a.paused ? a.play().catch(() => {}) : a.pause();
+  recBlob = await recording(r).catch(() => null);
+  if (!recBlob) return toast("Bu kayıt telefonda bulunamadı");
+  closeRec(); playingRec = r; a.src = URL.createObjectURL(recBlob);
+  $("recName").textContent = `${r.name} · ${when(r.at)}`; $("recBox").hidden = false; if (view === "songs") render();
+  scrollTo(0, 0); a.play().catch(() => {});   // if the phone wants another tap, the player's own button is right there
+}
+function closeRec() { const a = $("recAudio"); a.pause(); if (a.src) URL.revokeObjectURL(a.src); a.removeAttribute("src"); $("recBox").hidden = true; playingRec = null; if (view === "songs") render(); }
+$("recAudio").addEventListener("play", () => {
+  player.pause();
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: playingRec.name, artist: when(playingRec.at), album: "Freequence · Kayıtlarım", artwork: [{ src: new URL("icon-512.png?v=2", location.href).href, sizes: "512x512", type: "image/png" }] });
+});
+$("recAudio").volume = 1;
+$("recClose").addEventListener("click", () => { closeRec(); if (onScreen) showLockScreen(); });
+$("recExport").addEventListener("click", () => {
+  const ext = { "audio/aac": "aac", "audio/ogg": "ogg" }[recBlob.type] || "mp3", name = `${playingRec.name} ${when(playingRec.at)}`.replace(/[\\/:*?"<>|]/g, "-") + "." + ext;
+  const file = new File([recBlob], name, { type: recBlob.type });
+  if (navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file] }).catch(() => {});
+  const a = Object.assign(document.createElement("a"), { href: $("recAudio").src, download: name }); a.click();
+});
+function dropRec(r) {
+  if (!r) return;
+  if (taking?.rec === r) return toast("Önce kaydı bitirin");
+  if (!confirm(`“${r.name}” kaydı silinsin mi?`)) return;
+  if (playingRec === r) closeRec();
+  recs = recs.filter(x => x !== r); keepRecs(); removeRecording(r).catch(() => {});
+}
+$("saveSong").addEventListener("click", () => {
+  if (!track) return;
+  const old = savedSong(track);
+  mySongs = old ? mySongs.filter(t => t !== old) : [songNow(), ...mySongs]; keepSongs();
+});
+$("shareSongs").addEventListener("click", async () => {
+  const text = visibleSongs().map(t => `${[t.artist, t.title].filter(Boolean).join(" – ")}${t.link ? "\n" + t.link : ""}`).join("\n");
+  if (navigator.share) return void navigator.share({ title: "Freequence şarkılarım", text }).catch(() => {});
+  try { await navigator.clipboard.writeText(text); toast("Liste kopyalandı"); } catch { prompt("Şarkılar:", text); }
+});
+
 /* ---------- Player ---------- */
 let state = "idle";
 const TEXT = { idle: "Dinlemek için ▶", connecting: "Bağlanıyor…", buffering: "Ara belleğe alınıyor…", reconnecting: "Yeniden bağlanıyor…", paused: "Durduruldu", blocked: "Başlatmak için ▶ düğmesine dokunun" };
@@ -169,6 +274,7 @@ const player = createPlayer({
   onState(st, info) {
     const s = info.station, changed = s !== onScreen; state = st;
     if (changed) showStation(s);
+    if (player.active) $("recAudio").pause();
     let text = TEXT[st];
     if (st === "live") {
       if (info.first) lockScreenButtons();
@@ -198,9 +304,10 @@ const player = createPlayer({
 function lockScreenButtons() {
   if (!("mediaSession" in navigator)) return;
   const on = (a, fn) => { try { navigator.mediaSession.setActionHandler(a, fn); } catch {} };
-  on("play", () => player.resume()); on("pause", () => player.pause()); on("stop", () => player.pause());
+  const rec = $("recAudio"), recOn = () => playingRec && !player.active;
+  on("play", () => recOn() ? rec.play() : player.resume()); on("pause", () => recOn() ? rec.pause() : player.pause()); on("stop", () => recOn() ? rec.pause() : player.pause());
   on("seekforward", null); on("seekbackward", null);   // live radio cannot skip ten seconds
-  on("nexttrack", () => step(1)); on("previoustrack", () => step(-1));
+  on("nexttrack", () => recOn() ? rec.currentTime += 30 : step(1)); on("previoustrack", () => recOn() ? rec.currentTime -= 30 : step(-1));
 }
 let onScreen = null;
 function showStation(s) {
@@ -228,8 +335,10 @@ function showTrack(t, found = null) {
   $("stageArtist").textContent = t ? artist : [s.region, s.genres.slice(0, 2).join(", ")].filter(Boolean).join(" · ");
   $("cover").hidden = !found?.cover; if (found?.cover) $("cover").src = found.cover; else $("cover").removeAttribute("src");
   $("glow").style.backgroundImage = found?.cover || s.logos[0] ? `url("${encodeURI(found?.cover || s.logos[0]).replace(/%25/g, "%")}")` : "";
-  $("songLinks").hidden = !t; $("apple").hidden = !found?.link; if (found?.link) $("apple").href = found.link;
-  if (t) $("youtube").href = "https://www.youtube.com/results?search_query=" + encodeURIComponent(`${artist} ${title}`);
+  // The cover may be found after the song was saved.
+  const mine = found && savedSong(t); if (mine && !mine.cover) { Object.assign(mine, songNow(), { at: mine.at }); store.set("songs", mySongs); }
+  showSave(); showRec(); $("saveSong").hidden = $("youtube").hidden = !t; $("apple").hidden = !found?.link; if (found?.link) $("apple").href = found.link;
+  if (t) $("youtube").href = onYoutube({ artist, title });
   showClip();
   showLockScreen();
 }
@@ -267,7 +376,7 @@ function showNowFav() {
 function listened(s, stream) {
   recent = [s.id, ...recent.filter(id => !s.ids.includes(id))].slice(0, 30); store.set("recent", recent); keepSaved();
   if (isDead(s)) { delete failed[s.id]; store.set("failed", failed); refreshCards(); }
-  fetch(`${SERVERS[0]}/json/url/${stream.id}`).catch(() => {});   // counts the listen on Radio Browser, as their API asks
+  if (!stream.id.startsWith("freequence-")) fetch(`${SERVERS[0]}/json/url/${stream.id}`).catch(() => {});   // counts the listen on Radio Browser, as their API asks
 }
 function play(s) { endSleepFade(); history.replaceState(null, "", "#i=" + s.id); player.play(s); }
 /** Next/previous in the list on screen: lets headset, car and lock screen buttons browse stations. */
@@ -346,6 +455,8 @@ $("sleep").addEventListener("click", e => { const b = e.target.closest("button")
 
 /* ---------- Events ---------- */
 $("list").addEventListener("click", e => {
+  if (e.target.closest(".drop")) { const k = e.target.closest(".st").dataset.song; if (!k) return dropRec(recs.find(x => x.id === e.target.closest(".st").dataset.rec)); mySongs = mySongs.filter(t => t.keys[0] !== k); return keepSongs(); }
+  const rec = e.target.closest("[data-play]"); if (rec) return playRec(recs.find(x => x.id === rec.dataset.play));
   const s = find(e.target.closest(".st")?.dataset.id); if (!s) return;
   if (e.target.closest(".fav")) toggleFav(s);
   else if (e.target.closest(".go")) player.station?.id === s.id && player.active ? player.pause() : play(s);
@@ -364,14 +475,16 @@ $("share").addEventListener("click", async () => {
 });
 const setCountry = c => { country = c; store.set("country", c); press($("countries"), b => b.dataset.c === c); };
 const setView = v => { view = v; press($("views"), b => b.dataset.v === v); };
-$("countries").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; setCountry(b.dataset.c); setView("all"); buildFilters(); reset(); });
+$("countries").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; setCountry(b.dataset.c); setView("all"); dropForeignChoices(); reset(); });
 $("views").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { setView(b.dataset.v); reset(); } });
-$("tags").addEventListener("click", e => { const b = e.target.closest(".chip"); if (!b) return; genre = b.dataset.t; press($("tags"), x => x === b); reset(); });
+$("tags").addEventListener("click", e => { const b = e.target.closest(".chip"); if (!b) return; genre = b.dataset.t; reset(); });
 for (const id of ["region", "lang", "sort"]) $(id).addEventListener("change", reset);
 let typing = 0;
 $("q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(reset, 120); });
-$("clear").addEventListener("click", () => { $("q").value = $("region").value = $("lang").value = ""; genre = ""; buildFilters(); reset(); });
+$("clear").addEventListener("click", () => { $("q").value = $("region").value = $("lang").value = ""; genre = ""; reset(); });
 $("more").addEventListener("click", () => { $("list").insertAdjacentHTML("beforeend", current.slice(shown, shown + PAGE).map(card).join("")); shown += PAGE; $("more").hidden = current.length <= shown; });
+// The next page is drawn before the listener reaches the end of the list.
+if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => { if (e.isIntersecting && !$("more").hidden) $("more").click(); }, { rootMargin: "0px 0px 900px" }).observe($("more"));
 $("retry").addEventListener("click", () => load());
 
 /* Refreshing: an installed app has no reload button, and on iPhone no pull-to-refresh either */
@@ -382,7 +495,7 @@ async function refresh() {
   if (refreshing) return;
   if (!navigator.onLine) return toast("İnternet bağlantısı yok");
   // Reloading the page would stop the radio, and phones do not let it start again by itself.
-  if (!player.active) return location.reload();
+  if (!player.active && !taking && !playingRec) return location.reload();
   refreshing = true; $("pull").classList.add("busy"); pullTo(70);
   const ok = await load(true);
   refreshing = false; $("pull").classList.remove("busy"); pullTo(0);
