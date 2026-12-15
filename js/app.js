@@ -129,7 +129,7 @@ const card = s => `<div class="st${player.station?.id === s.id ? " playing" : ""
 function render() {
   if (!ready) return;
   if (view === "songs") return renderSongs();   // `current` stays a station list: next and previous use it
-  $("shareSongs").hidden = true;
+  $("shareSongs").hidden = $("shelves").hidden = true;
   current = visible(); renderRail(); if (view === "all") buildFilters();
   const empty = { fav: "Henüz favori yok. Bir istasyonun yanındaki yıldıza dokunun.", recent: "Henüz bir şey dinlemediniz.", all: "Bu filtrelere uyan istasyon yok." };
   $("count").textContent = `${current.length.toLocaleString("tr")} istasyon`;
@@ -182,7 +182,7 @@ const songKey = t => fold(`${t.artist}|${t.title}`);
 const onYoutube = t => "https://www.youtube.com/results?search_query=" + encodeURIComponent(`${t.artist} ${t.title}`);
 const savedSong = t => t && mySongs.find(x => x.keys.includes(songKey(t)));
 function keepSongs() { store.set("songs", mySongs); showSave(); if (view === "songs") render(); }
-function showSave() { const on = !!savedSong(track); $("saveSong").textContent = on ? "✓ Şarkılarımda" : "♥ Şarkıyı kaydet"; $("saveSong").setAttribute("aria-pressed", on); }
+function showSave() { const on = !!savedSong(track); $("saveSong").textContent = on ? "✓ Şarkılarımda" : "♥ Şarkılarıma ekle"; $("saveSong").setAttribute("aria-pressed", on); }
 /** The station's spelling and Apple's may differ; both are remembered, so the same song is not saved twice. */
 function songNow() {
   const t = { artist: art?.artist || track.artist, title: art?.title || track.title };
@@ -193,12 +193,18 @@ const songCard = t => `<div class="st" data-song="${esc(t.keys[0])}">
   <a class="go" href="${esc(t.link || onYoutube(t))}" target="_blank" rel="noopener noreferrer"><span class="logo" aria-hidden="true"><span></span>${t.cover ? `<img class="cover ok" alt="" loading="lazy" src="${esc(t.cover)}">` : ""}</span><span class="info"><span class="name">${esc(t.title)}</span><span class="sub"><span class="txt">${esc([t.artist, t.station].filter(Boolean).join(" · "))}</span></span></span></a>
   <a class="icon" href="${esc(onYoutube(t))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(t.title)}: YouTube'da izle"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3.5"/><path d="m10.5 9.5 4 2.5-4 2.5z"/></svg></a>
   <button class="icon drop" aria-label="${esc(t.title)}: listeden çıkar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>`;
+let shelf = store.get("shelf", "tapes");
+const openShelf = k => { shelf = k; store.set("shelf", k); };
+$("shelves").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { openShelf(b.dataset.k); render(); } });
 function renderSongs() {
   const list = visibleSongs(), tokens = fold($("q").value).split(/\s+/).filter(Boolean), tapes = recs.filter(r => tokens.every(w => fold(r.name).includes(w)));
-  $("count").textContent = [tapes.length && `${tapes.length} kayıt`, `${list.length.toLocaleString("tr")} şarkı`].filter(Boolean).join(" · ");
-  $("list").innerHTML = tapes.map(recCard).join("") + list.map(songCard).join("") || `<div class="empty">${mySongs.length || recs.length ? "Aramaya uyan bir şey yok." : "Henüz kayıt yok. Radyo çalarken alttaki çubuğa dokunun: “Yayını kaydet” programı telefona kaydeder, “Şarkıyı kaydet” şarkının adını ve bağlantısını saklar."}</div>`;
+  const showTapes = shelf === "tapes";
+  $("shelves").innerHTML = [["tapes", "Yayınlar", tapes.length], ["songs", "Şarkılarım", list.length]].map(([k, name, n]) => `<button class="chip" data-k="${k}" aria-pressed="${k === shelf}">${name}<span class="n">${n}</span></button>`).join("");
+  $("count").textContent = showTapes ? `${tapes.length} kayıt` : `${list.length.toLocaleString("tr")} şarkı`;
+  const none = $("q").value ? "Aramaya uyan bir şey yok." : showTapes ? "Henüz yayın kaydı yok. Radyo çalarken alttaki çubuğa dokunup “Yayını kaydet”i seçin." : "Henüz şarkı yok. Şarkı çalarken alttaki çubuğa dokunup “Şarkılarıma ekle”yi seçin.";
+  $("list").innerHTML = (showTapes ? tapes.map(recCard) : list.map(songCard)).join("") || `<div class="empty">${none}</div>`;
   $("railBox").hidden = $("filters").hidden = $("tags").hidden = $("more").hidden = true;
-  $("clear").hidden = !$("q").value; $("shareSongs").hidden = !list.length;
+  $("clear").hidden = !$("q").value; $("shareSongs").hidden = showTapes || !list.length; $("shelves").hidden = false;
 }
 
 /* Recorded broadcasts: kept on this phone, play without internet */
@@ -220,8 +226,8 @@ async function takeRec() {
   const s = onScreen, now = player.stream, rec = { id: crypto.randomUUID?.() || String(Date.now()), station: s.id, name: s.name, logo: $("artLogo").querySelector("img.ok")?.src || "", at: Date.now(), parts: 0, ms: 0, bytes: 0, type: "" };
   const job = record(rec.id, [now, ...s.streams.filter(x => x !== now)].filter(Boolean), p => { if (!rec.parts) recs = [rec, ...recs]; Object.assign(rec, p); keepRecs(); });
   taking = { rec, job, timer: setInterval(showRec, 1000) }; showRec();
-  let said;
-  try { said = (await job.done).complete ? "Kayıt telefonda, internetsiz çalar" : "Telefonda yer kalmadı, kayıt buraya kadar"; }
+  openShelf("tapes"); let said;
+  try { said = (await job.done).complete ? "Kayıtlarım → Yayınlar’a eklendi, internetsiz çalar" : "Telefonda yer kalmadı, kayıt buraya kadar"; }
   catch (e) { said = e.name === "QuotaExceededError" ? "Telefonda yer yok" : "Bu radyo kayda izin vermiyor"; }
   clearInterval(taking.timer); taking = null; showRec(); keepRecs(); toast(said);
 }
@@ -259,7 +265,8 @@ function dropRec(r) {
 $("saveSong").addEventListener("click", () => {
   if (!track) return;
   const old = savedSong(track);
-  mySongs = old ? mySongs.filter(t => t !== old) : [songNow(), ...mySongs]; keepSongs();
+  mySongs = old ? mySongs.filter(t => t !== old) : [songNow(), ...mySongs]; if (!old) openShelf("songs"); keepSongs();
+  toast(old ? "Şarkılarım’dan çıkarıldı" : "Kayıtlarım → Şarkılarım’a eklendi");
 });
 $("shareSongs").addEventListener("click", async () => {
   const text = visibleSongs().map(t => `${[t.artist, t.title].filter(Boolean).join(" – ")}${t.link ? "\n" + t.link : ""}`).join("\n");
@@ -489,7 +496,8 @@ $("retry").addEventListener("click", () => load());
 
 /* Refreshing: an installed app has no reload button, and on iPhone no pull-to-refresh either */
 let toastTimer = 0;
-function toast(text) { $("toast").textContent = text; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 3000); }
+function toast(text) { ($("stage").open ? $("stage") : document.body).append($("toast"));   // an open dialog covers everything outside it
+  $("toast").textContent = text; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 3000); }
 let refreshing = false;
 async function refresh() {
   if (refreshing) return;
