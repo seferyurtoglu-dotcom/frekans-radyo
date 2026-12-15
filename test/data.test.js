@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fold, cleanName, quality, regionOf, genreOf, repairUrl, buildStations, filterStations } from "../js/data.js";
+
+let n = 0;
+const raw = o => ({ stationuuid: "id" + ++n, name: "X", url: "https://a.example/" + n, codec: "MP3", bitrate: 128, tags: "", state: "", language: "", votes: 0, clickcount: 1, ...o });
+
+test("arama Türkçe ve İngilizce büyük/küçük harfte çalışır", () => {
+  const l = buildStations({ TR: [raw({ name: "Radyo IŞIK" }), raw({ name: "İstanbul FM" })], GB: [raw({ name: "KISS UK" })] });
+  for (const [q, name] of [["kiss", "KISS UK"], ["ışık", "Radyo IŞIK"], ["isik", "Radyo IŞIK"], ["ISTANBUL", "İstanbul FM"], ["uk kiss", "KISS UK"]])
+    assert.deepEqual(filterStations(l, { q }).map(s => s.name), [name], q);
+});
+test("isimdeki teknik ekler ve süsler temizlenir", () => {
+  assert.equal(cleanName(" BBC Radio 2 (128k)"), "BBC Radio 2");
+  assert.equal(cleanName("Heart London 106.2 [AAC]"), "Heart London 106.2");
+  assert.equal(cleanName("Classic FM HD"), "Classic FM");
+  assert.equal(cleanName("|■ Radyo 7"), "Radyo 7");
+  assert.equal(cleanName("HD"), "HD");
+});
+test("aynı istasyonun kayıtları tek kartta birleşir, güvenli yayın öne geçer", () => {
+  const l = buildStations({ GB: [], TR: [raw({ name: "Süper FM", url: "http://x/1", clickcount: 90 }), raw({ name: "SUPER FM", url: "https://x/2", clickcount: 5 })] });
+  assert.equal(l.length, 1); assert.equal(l[0].ids.length, 2); assert.equal(l[0].streams[0].url, "https://x/2");
+});
+test("farklı şehirlerdeki aynı isimler birleşmez", () => {
+  assert.equal(buildStations({ GB: [], TR: [raw({ name: "Can Radyo", state: "Adana" }), raw({ name: "Can Radyo", state: "Van" })] }).length, 2);
+});
+test("bölge, tür ve dil eşlemesi", () => {
+  assert.equal(regionOf("istanbul", "TR"), "İstanbul"); assert.equal(regionOf("Wales [Cymru GB-CYM]", "GB"), "Wales");
+  assert.equal(regionOf("London, City of", "GB"), "London"); assert.equal(regionOf("Newcastle upon Tyne", "GB"), "Newcastle upon Tyne"); assert.equal(regionOf("Turkey", "TR"), "");
+  assert.equal(genreOf("80's"), "80'ler"); assert.equal(genreOf("Hip-Hop"), "Hip-hop & R&B"); assert.equal(genreOf("rest-europe"), "");
+  const [s] = buildStations({ GB: [], TR: [raw({ name: "Ankara Caz", language: "türkisch,english" })] });
+  assert.deepEqual([s.region, s.genres, s.langs], ["Ankara", ["Jazz"], ["Türkçe", "İngilizce"]]);
+});
+test("kalite codec'e göre hesaplanır", () => {
+  assert.ok(quality("AAC+", 64) > quality("MP3", 96)); assert.ok(quality("MP3", 320) > quality("AAC", 128)); assert.equal(quality("MP3", 0), 0);
+});
+test("TV kanalları, oynatma listeleri ve http(s) olmayan adresler elenir", () => {
+  assert.equal(buildStations({ TR: [], GB: [raw({ codec: "AAC,H.264" }), raw({ url: "https://x/listen.pls" }), raw({ url: "javascript:alert(1)" })] }).length, 0);
+});
+test("son denemede açılmayanlar sona iner", () => {
+  const l = buildStations({ TR: [], GB: [raw({ name: "A", clickcount: 99 }), raw({ name: "B" })] });
+  assert.deepEqual(filterStations(l, { dead: s => s.name === "A" }).map(s => s.name), ["B", "A"]);
+});
+test("bilinen bozuk adresler onarılır", () => {
+  for (const [a, b] of [
+    ["http://29103.live.streamtheworld.com:3690/VIRGIN_RADIO_SC", "https://playerservices.streamtheworld.com/api/livestream-redirect/VIRGIN_RADIO_SC"],
+    ["https://x.example:8000/", "https://x.example:8000/;"], ["https://radio.truckers.fm/", "https://radio.truckers.fm/"],
+    ["http://yayin1.yayindakiler.com:3124/", "https://radyo.yayindakiler.com:3124/;"],
+    ["http://a.files.bbci.co.uk/ms6/live/3441A116/ak/x.m3u8", "https://a.files.bbci.co.uk/ms6/live/3441A116/aks/x.m3u8"],
+    ["http://media-ice.musicradio.com/Gold", "https://media-ice.musicradio.com/Gold"]]) assert.equal(repairUrl(a), b);
+});
+test("doğrulanmış yedek kaynak öne geçer", () => {
+  const [s] = buildStations({ GB: [], TR: [raw({ name: "Örnek FM" })] }, [{ cc: "TR", name: "Örnek FM", url: "https://yeni/x", codec: "AAC", kbps: 64 }]);
+  assert.equal(s.streams[0].url, "https://yeni/x"); assert.equal(s.streams[0].id, s.id); assert.equal(s.streams.length, 2);
+});

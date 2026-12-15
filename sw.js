@@ -1,10 +1,16 @@
-// Caches only the app shell so it opens fast; station data and streams always come from the network.
-const CACHE = "frekans-v2";
-const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
+// Keeps the app itself available offline. Station data is cached by js/app.js; streams always come from the network.
+const CACHE = "frekans-v3";
+const SHELL = ["./", "app.css", "js/theme.js", "js/app.js", "js/data.js", "js/sources.js", "js/player.js", "js/nowplaying.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png",
+  ...["inter", "space-grotesk", "jetbrains-mono"].flatMap(f => [`fonts/${f}-latin.woff2`, `fonts/${f}-latin-ext.woff2`])];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
-self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== "frekans-data").map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+// Network first so updates arrive at once, but a slow connection gets the saved copy after three seconds.
 self.addEventListener("fetch", e => {
-  const u = new URL(e.request.url);
-  if (e.request.method !== "GET" || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
+  if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
+  const saved = () => caches.match(e.request, { ignoreSearch: true });
+  const net = fetch(e.request).then(async r => { if (r.ok && r.status === 200) await (await caches.open(CACHE)).put(e.request, r.clone()); return r; });
+  e.waitUntil(net.catch(() => {}));
+  e.respondWith(Promise.race([net, new Promise(ok => setTimeout(ok, 3000))]).catch(() => {}).then(async r => r || await saved() || net));
 });
