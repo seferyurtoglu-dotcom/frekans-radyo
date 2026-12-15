@@ -141,6 +141,10 @@ export function repairUrl(url) {
   return u.href;
 }
 
+// Station websites whose address was taken over by gambling or domain sellers (checked December 2026): no link, no logo.
+const HIJACKED = /(^|\.)(damarturkfm\.com|heckingtonliving\.co\.uk|kfm-radio\.co\.uk|eastdevon\.radio|funkysx\.com|glossfm\.co\.uk)$/;
+const hijacked = u => HIJACKED.test(hostOf(u));
+
 function parse(s, cc) {
   const url = repairUrl(webUrl(s.url_resolved) || webUrl(s.url)), name = cleanName(s.name), codec = String(s.codec || "").toUpperCase();
   // TV channels are listed too, and playlist files cannot be played by an <audio> element.
@@ -148,12 +152,14 @@ function parse(s, cc) {
   const rawTags = String(s.tags || "").split(/[,;،]/).map(t => t.trim()).filter(t => t && t.length < 28);
   const genres = [...new Set(rawTags.map(genreOf).filter(Boolean))];
   let kbps = +s.bitrate || 0; if (kbps > 2000) kbps = Math.round(kbps / 1000);
-  const icon = webUrl(s.favicon).replace(/^http:/i, "https:"), host = hostOf(s.homepage);
+  // Some records give the stream itself as the "website"; that has no logo and nothing to visit.
+  const site = /\.(m3u8|mp3|aac|pls)(\?|$)/i.test(s.homepage || "") || hostOf(s.homepage) === hostOf(url) || hijacked(s.homepage) ? "" : webUrl(s.homepage);
+  const icon = hijacked(s.favicon) || hijacked(s.homepage) ? "" : webUrl(s.favicon).replace(/^http:/i, "https:"), host = hostOf(site);
   const placeWords = words(name).concat(rawTags.map(fold));
   const region = regionOf(s.state, cc) || (cc === "TR" ? placeWords.filter(w => !AMBIGUOUS.has(w)).map(w => PROVINCE_OF.get(w)).find(Boolean) || "" : "");
   return {
     id: s.stationuuid, name, cc, region, langs: languages(s.language, cc), genres: genres.length ? genres : genresInName(name), rawTags,
-    pop: (+s.clickcount || 0) + (+s.votes || 0) / 20, home: webUrl(s.homepage),
+    pop: (+s.clickcount || 0) + (+s.votes || 0) / 20, home: site,
     logos: [icon, host && `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`].filter(Boolean),
     stream: { id: s.stationuuid, url, codec: codec === "UNKNOWN" ? "" : codec.split(",")[0], kbps, hls: !!+s.hls || /\.m3u8(\?|$)/i.test(url), clicks: +s.clickcount || 0 },
   };
@@ -178,22 +184,27 @@ const uniq = a => [...new Set(a)];
 const squash = s => words(s).join("").replace(/[^\p{L}\p{N}]/gu, "");
 /**
  * Some records carry another station's address (a "Kafa Radyo" that plays Radyo Fıtrat). When the same address is also
- * listed under a name that occurs in the address itself, that name is the owner and the others are mislabelled.
+ * listed under a name that occurs in the address itself, that name is the owner. The others lose the stream but keep
+ * their website and logo, which do belong to the station they name.
  */
-export function dropMislabelled(list) {
+export function dropWrongStreams(list) {
   const named = p => { const n = squash(p.name); return n.length >= 6 && squash(p.stream.url).includes(n); };
   const sharesWord = (a, b) => { const w = new Set(words(b.name).filter(x => x.length > 2 && !/^(radyo|radio|the|live|canli)$/.test(x))); return words(a.name).some(x => w.has(x)); };
   const owners = new Map(list.filter(named).map(p => [urlKey(p.stream.url), p]));
-  return list.filter(p => { const o = owners.get(urlKey(p.stream.url)); return !o || o === p || named(p) || sharesWord(p, o); });
+  return list.map(p => { const o = owners.get(urlKey(p.stream.url)); return !o || o === p || named(p) || sharesWord(p, o) ? p : { ...p, stream: null }; });
 }
 
 /** Merges records of one station into a single card whose `streams` are tried in order. */
-export function buildStations(rawByCountry, replacements = [], qualities = [], genres = []) {
+export function buildStations(rawByCountry, replacements = [], qualities = [], corrections = []) {
   const groups = new Map(), byUrl = new Map();
-  const parsed = dropMislabelled(Object.entries(rawByCountry).flatMap(([cc, list]) => list.map(s => parse(s, cc))).filter(Boolean)).sort((a, b) => b.pop - a.pop);
+  const parsed = dropWrongStreams(Object.entries(rawByCountry).flatMap(([cc, list]) => list.map(s => parse(s, cc))).filter(Boolean)).sort((a, b) => !a.stream - !b.stream || b.pop - a.pop);
   for (const p of parsed) {
     const key = p.cc + words(p.name).join("");
     const same = groups.get(key) || [];
+    if (!p.stream) {
+      const g = same[0]; if (!g) continue;
+      g.ids.push(p.id); g.home = g.home || p.home; g.logos = uniq(g.logos.concat(p.logos)); continue;
+    }
     // Same name in two different cities means two different stations.
     const g = byUrl.get(urlKey(p.stream.url)) || same.find(x => !x.region || !p.region || x.region === p.region);
     if (g) {
@@ -212,7 +223,10 @@ export function buildStations(rawByCountry, replacements = [], qualities = [], g
     if (st) st.streams.push({ clicks: 0, hls: false, ...stream, id: st.id, ...(checked && { checked }) });
   };
   replacements.forEach(add(true)); qualities.forEach(add(false));
-  for (const { cc, name, genres: right } of genres) for (const st of groups.get(cc + words(name).join("")) || []) st.genres = right;
+  for (const { cc, name, genres, logo } of corrections) for (const st of groups.get(cc + words(name).join("")) || []) {
+    if (genres) st.genres = genres;
+    if (logo) st.logos = uniq([logo, ...st.logos]);
+  }
   return [...groups.values()].flat().map(finish);
 }
 function finish(s) {

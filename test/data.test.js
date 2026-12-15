@@ -61,8 +61,13 @@ test("en yüksek kalite öne geçer, sınır varsa altına iner", () => {
   assert.equal(lighterStream(l, l[1]).url, "https://a"); assert.equal(lighterStream(l, l[2]), undefined);
 });
 test("başka istasyonun yayınını taşıyan kayıt birleşmez", () => {
-  const l = buildStations({ GB: [], TR: [raw({ name: "Kafa Radyo", url: "https://x/kafaradyo/a.m3u8" }), raw({ name: "Kafa Radyo", url: "https://radyofitrat.x.net/" }),
+  const l = buildStations({ GB: [], TR: [raw({ name: "Kafa Radyo", url: "https://x/kafaradyo/a.m3u8" }), raw({ name: "Kafa Radyo", url: "https://radyofitrat.x.net/", homepage: "https://kafaradyo.com/" }),
     raw({ name: "Radyo Fıtrat", url: "https://radyofitrat.x.net/", tags: "islamic" })] }, [], [], [{ cc: "TR", name: "Kafa Radyo", genres: ["Pop"] }]);
   const kafa = l.find(s => s.name === "Kafa Radyo");
-  assert.deepEqual([l.length, kafa.streams.length, kafa.genres], [2, 1, ["Pop"]]);
+  assert.deepEqual([l.length, kafa.streams.length, kafa.genres, kafa.home], [2, 1, ["Pop"], "https://kafaradyo.com/"]);
+  assert.match(kafa.logos[0], /kafaradyo\.com/);
+});
+test("ele geçirilmiş sitelere bağlantı ve logo verilmez", () => {
+  const [s] = buildStations({ GB: [], TR: [raw({ name: "DamarTurk FM", homepage: "https://www.damarturkfm.com/", favicon: "https://www.damarturkfm.com/logo.png" })] });
+  assert.deepEqual([s.home, s.logos], ["", []]);
 });

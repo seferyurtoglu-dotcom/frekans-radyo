@@ -1,5 +1,5 @@
 import { buildStations, filterStations, countBy, fold, streamLabel } from "./data.js";
-import { SOURCES, QUALITIES, GENRES } from "./sources.js";
+import { SOURCES, QUALITIES, CORRECTIONS } from "./sources.js";
 import { createPlayer, SOUNDS } from "./player.js";
 import { createNowPlaying, findCover, findClip } from "./nowplaying.js";
 
@@ -39,7 +39,7 @@ async function api(path, timeout = 25000) {
   throw last;
 }
 // The raw lists are over 3 MB, so the cleaned result is kept and refreshed in the background twice a day.
-const DATA_KEY = "stations-v4.json";
+const DATA_KEY = "stations-v5.json";
 async function readCache() { try { const r = await (await caches.open("frekans-data")).match(DATA_KEY); return r && await r.json(); } catch { return null; } }
 async function writeCache(v) { try { await (await caches.open("frekans-data")).put(DATA_KEY, new Response(JSON.stringify(v))); } catch {} }
 
@@ -52,7 +52,7 @@ async function load() {
   const got = await Promise.allSettled(["TR", "GB"].map(cc => api(`/json/stations/bycountrycodeexact/${cc}${q}`)));
   const ok = got.filter(r => r.status === "fulfilled").length;
   if (ok === 2 || (ok && !cached)) {
-    const list = buildStations({ TR: got[0].value || [], GB: got[1].value || [] }, SOURCES, QUALITIES, GENRES);
+    const list = buildStations({ TR: got[0].value || [], GB: got[1].value || [] }, SOURCES, QUALITIES, CORRECTIONS);
     if (ok === 2) writeCache({ at: Date.now(), list });
     use(list);
   }

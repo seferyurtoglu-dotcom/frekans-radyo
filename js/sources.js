@@ -155,7 +155,36 @@ export const QUALITIES = [
   {"cc":"TR","name":"Yol Arkadaşım","url":"https://playerservices.streamtheworld.com/api/livestream-redirect/YOL_ARKADASIMAAC_SC","codec":"AAC","kbps":64},
 ];
 
-// Genres for stations that the directory lists without one or with a wrong one.
-export const GENRES = [
-  {"cc":"TR","name":"Kafa Radyo","genres":["Pop"]},
+// Corrections to the directory: genres it has wrong, and official logos (from the station's own website) it lacks.
+export const CORRECTIONS = [
+  {"cc": "GB", "name": "Radio Caroline", "logo": "https://www.radiocaroline.co.uk/apple-touch-icon.png"},
+  {"cc": "TR", "name": "Süper FM", "logo": "https://mediacdns.karnaval.com/media/station_media/1/icons/android-chrome-192x192.png"},
+  {"cc": "TR", "name": "Metro FM", "logo": "https://mediacdns.karnaval.com/media/station_media/2/icons/android-chrome-192x192.png"},
+  {"cc": "TR", "name": "Radyo Şiran", "logo": "https://radyosiran.com/wp-content/uploads/2021/05/cropped-unnamed-192x192.png"},
+  {"cc": "TR", "name": "Radyo Fenomen", "logo": "https://www.google.com/s2/favicons?domain=radyofenomen.com&sz=128"},
+  {"cc": "TR", "name": "SUPER FM 2 TURKEY", "logo": "https://mediacdns.karnaval.com/media/station_media/1/icons/android-chrome-192x192.png"},
+  {"cc": "TR", "name": "KRAL POP ALTERNATİF 2", "logo": "https://www.kralmuzik.com.tr/app/themes/kral/assets/images/favicon-new.png"},
+  {"cc": "TR", "name": "powerturk", "logo": "https://www.powerapp.com.tr/i/favicov2/android-icon-192x192.png"},
+  {"cc": "TR", "name": "Kafa Radyo", "logo": "https://kafaradyo.com/icon.png", "genres": ["Pop"]},
+  {"cc": "TR", "name": "Metro fm turkey", "logo": "https://mediacdns.karnaval.com/media/station_media/2/icons/android-chrome-192x192.png"},
+  {"cc": "TR", "name": "POWER TÜRK DANS TÜRKİYE", "logo": "https://www.powerapp.com.tr/i/favicov2/android-icon-192x192.png"},
+  {"cc": "TR", "name": "Kalp FM", "logo": "https://kalpfm.com/wp-content/uploads/2024/12/cropped-kalpfm_fav-192x192.png"},
+  {"cc": "TR", "name": "Ahaber", "logo": "https://www.ahaber.com.tr/apple-touch-icon.png"},
+  {"cc": "TR", "name": "KRAL TÜRK FM", "logo": "https://www.kralmuzik.com.tr/app/themes/kral/assets/images/favicon-new.png"},
+  {"cc": "TR", "name": "FENOMEN TÜRK", "logo": "https://www.google.com/s2/favicons?domain=radyofenomen.com&sz=128"},
+  {"cc": "TR", "name": "POWER TÜRK FM", "logo": "https://www.powerapp.com.tr/i/favicov2/android-icon-192x192.png"},
+  {"cc": "TR", "name": "FENOMEN POP", "logo": "https://www.google.com/s2/favicons?domain=radyofenomen.com&sz=128"},
+  {"cc": "TR", "name": "Joy Fm", "logo": "https://mediacdns.karnaval.com/stationsites/joyfm/assets/styles/images/apple_touch-icon.png"},
+  {"cc": "TR", "name": "FENOMEN KARISIK", "logo": "https://www.google.com/s2/favicons?domain=radyofenomen.com&sz=128"},
+  {"cc": "GB", "name": "BBC Arabic", "logo": "https://static.files.bbci.co.uk/ws/simorgh-assets/public/arabic/images/icons/icon-512x512.png"},
+  {"cc": "TR", "name": "NTV Radyo", "logo": "https://cdn.ntvradyo.com.tr/touch-icon.png"},
+  {"cc": "GB", "name": "Talk Radio", "logo": "https://talk.tv/apple-touch-icon.png"},
+  {"cc": "TR", "name": "Hemdem Radyo", "logo": "https://hemdemradyo.com/favicon.png"},
+  {"cc": "TR", "name": "POWER XL TURKEY", "logo": "https://www.powerapp.com.tr/i/favicov2/android-icon-192x192.png"},
+  {"cc": "TR", "name": "A spor", "logo": "https://www.aspor.com.tr/apple-touch-icon.png"},
+  {"cc": "TR", "name": "FENOMEN DANS", "logo": "https://www.google.com/s2/favicons?domain=radyofenomen.com&sz=128"},
+  {"cc": "TR", "name": "Radyo Gol", "logo": "https://www.radyogol.com.tr/wp-content/uploads/2022/04/favicon-w180.png"},
+  {"cc": "GB", "name": "Heart 00s", "logo": "https://www.heart.co.uk/assets_v4r/heart/img/favicon-196x196.png"},
+  {"cc": "GB", "name": "Virgin Radio", "logo": "https://virginradio.co.uk/apple-touch-icon.png"},
+  {"cc": "GB", "name": "England - Heart London Radio", "logo": "https://www.heart.co.uk/assets_v4r/heart/img/favicon-196x196.png"},
 ];
