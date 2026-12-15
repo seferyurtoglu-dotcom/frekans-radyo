@@ -1,0 +1,11 @@
+# Cloudflare Workers settings. Deploy from this folder: npx wrangler deploy
+name = "freequence-now-playing"
+main = "now-playing.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# At most 30 questions a minute per visitor; the app asks twice a minute.
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }

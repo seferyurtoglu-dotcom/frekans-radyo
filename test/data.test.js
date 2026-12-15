@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fold, cleanName, quality, regionOf, genreOf, repairUrl, buildStations, filterStations } from "../js/data.js";
+import { fold, cleanName, quality, regionOf, genreOf, repairUrl, orderStreams, lighterStream, buildStations, filterStations } from "../js/data.js";
 
 let n = 0;
 const raw = o => ({ stationuuid: "id" + ++n, name: "X", url: "https://a.example/" + n, codec: "MP3", bitrate: 128, tags: "", state: "", language: "", votes: 0, clickcount: 1, ...o });
@@ -52,4 +52,17 @@ test("bilinen bozuk adresler onarılır", () => {
 test("doğrulanmış yedek kaynak öne geçer", () => {
   const [s] = buildStations({ GB: [], TR: [raw({ name: "Örnek FM" })] }, [{ cc: "TR", name: "Örnek FM", url: "https://yeni/x", codec: "AAC", kbps: 64 }]);
   assert.equal(s.streams[0].url, "https://yeni/x"); assert.equal(s.streams[0].id, s.id); assert.equal(s.streams.length, 2);
+});
+test("en yüksek kalite öne geçer, sınır varsa altına iner", () => {
+  const st = (url, codec, kbps) => ({ url, codec, kbps, clicks: 0 });
+  const l = [st("https://a", "MP3", 64), st("https://b", "AAC", 128), st("https://c", "AAC", 48), st("http://d", "MP3", 320)];
+  const order = x => orderStreams(l, x).map(s => s.url.slice(-1)).join("");
+  assert.equal(order(), "bacd"); assert.equal(order(70), "acbd"); assert.equal(order(10), "cabd");
+  assert.equal(lighterStream(l, l[1]).url, "https://a"); assert.equal(lighterStream(l, l[2]), undefined);
+});
+test("başka istasyonun yayınını taşıyan kayıt birleşmez", () => {
+  const l = buildStations({ GB: [], TR: [raw({ name: "Kafa Radyo", url: "https://x/kafaradyo/a.m3u8" }), raw({ name: "Kafa Radyo", url: "https://radyofitrat.x.net/" }),
+    raw({ name: "Radyo Fıtrat", url: "https://radyofitrat.x.net/", tags: "islamic" })] }, [], [], [{ cc: "TR", name: "Kafa Radyo", genres: ["Pop"] }]);
+  const kafa = l.find(s => s.name === "Kafa Radyo");
+  assert.deepEqual([l.length, kafa.streams.length, kafa.genres], [2, 1, ["Pop"]]);
 });

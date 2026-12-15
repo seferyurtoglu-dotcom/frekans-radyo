@@ -1,9 +1,13 @@
 // Playback engine: tries a station's streams in order, recovers from drops, and (optionally) runs the sound through Web Audio.
 // States sent to onState: idle, connecting, live, buffering, reconnecting, paused, blocked, error.
 
+import { orderStreams, lighterStream, streamQuality } from "./data.js";
+
 const CONNECT_TIMEOUT = 12000;   // a server that never answers must not leave the listener waiting
 const GUESS_TIMEOUT = 5000;      // same, for an http address we only hope also answers on https
 const STALL_TIMEOUT = 12000;     // silence in the middle of a live stream before reconnecting
+const STUTTER_WINDOW = 60000;   // two pauses for buffering within this time mean the connection is too slow
+const LIMIT_FOR = 5 * 60000;     // how long a lower quality is kept before trying the best one again (doubles each time)
 const UNLOAD_AFTER = 60000;      // stop downloading a paused stream after this long
 const RETRY_DELAYS = [500, 2000, 5000, 10000, 20000];
 
@@ -65,9 +69,11 @@ export function createPlayer({ onState }) {
   let station = null, attempts = [], idx = 0, retries = 0, token = 0, wanted = false, live = false, wasLive = false;
   let el = null, plain = null, fx = null, ctx = null, chain = null, hls = null;
   let timer = 0, stallTimer = 0, unloadTimer = 0, gain = 0.8, fade = 1, sound = "off";
+  // Quality: "auto" starts at the best and steps down while the connection is weak; "max" never does; "low" saves data.
+  let mode = "auto", limit = Infinity, limitUntil = 0, limitFor = LIMIT_FOR, pinned = null, stutters = [], bufferTimer = 0, upTimer = 0;
   const noCors = new Set(), levels = new Map();   // remembered for this session, per stream
 
-  const emit = (state, extra) => onState(state, { station, stream: attempts[idx]?.stream, processed: !!attempts[idx]?.fx, ...extra });
+  const emit = (state, extra) => onState(state, { station, stream: attempts[idx]?.stream, kbps: hlsKbps(), lowered: mode === "auto" && limited(), processed: !!attempts[idx]?.fx, ...extra });
   const applyVolume = () => {
     const v = gain * fade;
     if (plain) plain.volume = v;
@@ -78,7 +84,7 @@ export function createPlayer({ onState }) {
     const on = (ev, fn) => a.addEventListener(ev, () => { if (a === el) fn(); });
     on("playing", onPlaying);
     on("timeupdate", () => { if (live) armStall(); });
-    on("waiting", () => { if (live) { emit("buffering"); armStall(); } });
+    on("waiting", () => { if (live) { emit("buffering"); armStall(); stuttered(); } });
     on("error", () => dropped());
     on("ended", () => dropped());   // a live stream never really ends, the connection was cut
     on("pause", () => { if (wanted && live && !a.ended && !a.error) { wanted = false; settle("paused"); } });   // paused by the system, e.g. a phone call
@@ -111,8 +117,39 @@ export function createPlayer({ onState }) {
   }
   const levelFor = m => Math.max(MAX_CUT, Math.min(MAX_BOOST, TARGET_LUFS - (-0.691 + 10 * Math.log10(m.power))));
 
+  /* Adapting to the connection */
+  const slowNetwork = () => { const c = navigator.connection; return c ? (c.saveData || /2g/.test(c.effectiveType) ? 64 : Infinity) : Infinity; };
+  const limited = () => Date.now() < limitUntil || slowNetwork() < Infinity;
+  const currentLimit = () => mode === "max" ? Infinity : mode === "low" ? 70 : Math.min(slowNetwork(), Date.now() < limitUntil ? limit : Infinity);
+  const hlsKbps = () => { const l = hls?.levels?.[hls.currentLevel]; return l?.bitrate ? Math.round(l.bitrate / 1000) : 0; };
+  function stuttered() {
+    const now = Date.now(); stutters = stutters.filter(t => now - t < STUTTER_WINDOW).concat(now);
+    clearTimeout(bufferTimer);
+    if (stutters.length >= 2) return stepDown();
+    const t = token; bufferTimer = setTimeout(() => { if (t === token && wanted) stepDown(); }, 4000);   // one long pause is enough
+  }
+  /** Moves to a smaller stream of the same station. Streams with several HLS levels adapt by themselves. */
+  function stepDown() {
+    if (mode !== "auto" || pinned || hls?.levels?.length > 1) return false;
+    const now = attempts[idx].stream, lighter = lighterStream(station.streams, now);
+    if (!lighter) return false;
+    limit = streamQuality(lighter); limitUntil = Date.now() + limitFor; limitFor = Math.min(limitFor * 2, 40 * 60000);
+    stutters = []; retries = 0; wasLive = true;
+    attempts = buildAttempts(station, lighter); idx = 0; connect("buffering"); planStepUp();
+    return true;
+  }
+  /** The connection may have recovered: try the best quality again once the limit has run out. */
+  function planStepUp() {
+    clearTimeout(upTimer);
+    upTimer = setTimeout(() => {
+      if (mode !== "auto" || pinned || !station || limited()) return;
+      const best = orderStreams(station.streams)[0];
+      if (live && attempts[idx].stream !== best) { attempts = buildAttempts(station); idx = 0; stutters = []; connect("buffering"); }
+    }, limitUntil - Date.now() + 1000);
+  }
+
   function buildAttempts(s, first) {
-    const streams = first ? [first, ...s.streams.filter(x => x !== first)] : s.streams;
+    const order = orderStreams(s.streams, currentLimit()), streams = first ? [first, ...order.filter(x => x !== first)] : order;
     return streams.flatMap(stream => {
       const url = location.protocol === "https:" ? stream.url.replace(/^http:/i, "https:") : stream.url;   // browsers refuse http audio on an https page
       const a = new Audio(), native = { stream, url, via: "native" };
@@ -124,7 +161,7 @@ export function createPlayer({ onState }) {
   }
 
   function teardown() {
-    clearTimeout(timer); clearTimeout(stallTimer); clearTimeout(unloadTimer);
+    clearTimeout(timer); clearTimeout(stallTimer); clearTimeout(unloadTimer); clearTimeout(bufferTimer);
     token++; live = false;
     const old = el; el = null;
     if (hls) { hls.destroy(); hls = null; }
@@ -146,7 +183,10 @@ export function createPlayer({ onState }) {
         const Hls = await loadHls();
         if (t !== token) return;
         if (!Hls.isSupported()) return next();
-        hls = new Hls({ liveDurationInfinity: true, backBufferLength: 30 });
+        hls = new Hls({ liveDurationInfinity: true, backBufferLength: 30,
+          abrEwmaDefaultEstimate: currentLimit() === Infinity ? 5e6 : 64000 });   // start at the top, hls.js steps down by itself
+        hls.on(Hls.Events.MANIFEST_PARSED, () => { if (t === token && mode === "low") hls.autoLevelCapping = hls.levels.reduce((lo, l, i, a) => l.bitrate < a[lo].bitrate ? i : lo, 0); });
+        hls.on(Hls.Events.LEVEL_SWITCHED, () => { if (t === token && live) emit("live", {}); });
         hls.on(Hls.Events.ERROR, (e, d) => { if (t === token && d.fatal) dropped(); });
         hls.loadSource(a.url); hls.attachMedia(target);
       } else target.src = a.url;
@@ -162,7 +202,7 @@ export function createPlayer({ onState }) {
   function onPlaying() {
     // A suspended context would play silence while looking fine.
     if (el === fx && ctx.state !== "running") return void setTimeout(() => { if (el === fx && !live && wanted) ctx.state === "running" ? onPlaying() : next(); }, 400);
-    clearTimeout(timer);
+    clearTimeout(timer); clearTimeout(bufferTimer);
     const first = !wasLive;
     live = wasLive = wanted = true; armStall();
     // Only a stream that keeps going counts as recovered, otherwise a flapping server would be retried forever.
@@ -191,6 +231,7 @@ export function createPlayer({ onState }) {
   }
   /** It did work and then broke off: come back to the same stream, waiting a little longer each time. */
   function reconnect() {
+    if (navigator.onLine && live && el && !el.ended && !el.error && stepDown()) return;   // silence without an error: too slow rather than broken
     if (!navigator.onLine) { teardown(); return emit("reconnecting", { offline: true }); }   // the "online" event takes over
     if (retries >= RETRY_DELAYS.length) return fail();
     teardown(); emit("reconnecting");
@@ -204,6 +245,8 @@ export function createPlayer({ onState }) {
   addEventListener("online", () => { if (wanted && !live && station) { retries = 0; connect("reconnecting"); } });
 
   function start(s, stream) {
+    pinned = stream || null;   // a stream picked by hand is never swapped for another quality
+    stutters = []; clearTimeout(upTimer); if (limitUntil > Date.now()) planStepUp();
     station = s; wanted = true; wasLive = false; retries = 0; idx = 0;
     attempts = buildAttempts(s, stream);
     connect();
@@ -218,17 +261,22 @@ export function createPlayer({ onState }) {
       if (live) { el.pause(); settle("paused"); } else { teardown(); emit("paused"); }
     },
     /** Always reconnects: continuing from the buffer would play the past, not the live broadcast. */
-    resume() { if (station && !wanted) start(station, attempts[idx]?.stream); },
+    resume() { if (station && !wanted) start(station, pinned); },
     toggle() { wanted ? this.pause() : this.resume(); },
     get active() { return wanted; },
     get station() { return station; },
     get stream() { return attempts[idx]?.stream; },
+    /** "auto", "max" or "low" */
+    setQuality(m) {
+      const changed = m !== mode; mode = m; limitUntil = 0; limitFor = LIMIT_FOR;
+      if (changed && station) { pinned = null; wanted ? start(station) : (attempts = buildAttempts(station), idx = 0); }
+    },
     setVolume(v) { gain = v; applyVolume(); },
     setFade(v) { fade = v; applyVolume(); },
     setSound(name) {
       const was = sound; sound = SOUNDS[name] ? name : "off";
       if (chain) chain.setSound(SOUNDS[sound]);
-      if ((was === "off") !== (sound === "off") && station) wanted ? start(station, attempts[idx]?.stream) : (attempts = buildAttempts(station, attempts[idx]?.stream), idx = 0);
+      if ((was === "off") !== (sound === "off") && station) wanted ? start(station, pinned) : (attempts = buildAttempts(station, pinned), idx = 0);
     },
     /** Band levels 0..1 for the meter, or null when the sound is not processed and so cannot be measured. */
     bands(n) {

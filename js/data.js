@@ -159,14 +159,38 @@ function parse(s, cc) {
   };
 }
 
-// Secure first (the site is https), then "good enough" quality, then the one most people listen to.
-const rank = s => (s.checked ? 8 : 0) + (secure(s.url) && !UNRELIABLE.test(s.url) ? 4 : 0) + Math.min(2, Math.floor((quality(s.codec, s.kbps) || 96) / 60));
+/** Estimated quality for ranking; streams that do not tell their bitrate are assumed to be ordinary. */
+const guess = s => quality(s.codec, s.kbps) || (s.hls ? 128 : 96);
+const trust = s => s.checked ? 2 : secure(s.url) && !UNRELIABLE.test(s.url) ? 1 : 0;
+/**
+ * Best quality first. With a `limit` (MP3-equivalent kbps, for a weak connection) the best stream below it leads,
+ * and if none is that small, the smallest one does. Streams that probably will not open always come last.
+ */
+export function orderStreams(streams, limit = Infinity) {
+  const fits = s => guess(s) <= limit;
+  return [...streams].sort((a, b) => trust(b) - trust(a) || fits(b) - fits(a) || (fits(a) ? guess(b) - guess(a) : guess(a) - guess(b)) || b.clicks - a.clicks);
+}
+/** The next smaller stream to move to when `stream` keeps stuttering, if the station has one. */
+export const lighterStream = (streams, stream) => orderStreams(streams.filter(s => trust(s) && guess(s) < guess(stream) * 0.8))[0];
+export const streamQuality = guess;
 const uniq = a => [...new Set(a)];
 
+const squash = s => words(s).join("").replace(/[^\p{L}\p{N}]/gu, "");
+/**
+ * Some records carry another station's address (a "Kafa Radyo" that plays Radyo Fıtrat). When the same address is also
+ * listed under a name that occurs in the address itself, that name is the owner and the others are mislabelled.
+ */
+export function dropMislabelled(list) {
+  const named = p => { const n = squash(p.name); return n.length >= 6 && squash(p.stream.url).includes(n); };
+  const sharesWord = (a, b) => { const w = new Set(words(b.name).filter(x => x.length > 2 && !/^(radyo|radio|the|live|canli)$/.test(x))); return words(a.name).some(x => w.has(x)); };
+  const owners = new Map(list.filter(named).map(p => [urlKey(p.stream.url), p]));
+  return list.filter(p => { const o = owners.get(urlKey(p.stream.url)); return !o || o === p || named(p) || sharesWord(p, o); });
+}
+
 /** Merges records of one station into a single card whose `streams` are tried in order. */
-export function buildStations(rawByCountry, extra = []) {
+export function buildStations(rawByCountry, replacements = [], qualities = [], genres = []) {
   const groups = new Map(), byUrl = new Map();
-  const parsed = Object.entries(rawByCountry).flatMap(([cc, list]) => list.map(s => parse(s, cc))).filter(Boolean).sort((a, b) => b.pop - a.pop);
+  const parsed = dropMislabelled(Object.entries(rawByCountry).flatMap(([cc, list]) => list.map(s => parse(s, cc))).filter(Boolean)).sort((a, b) => b.pop - a.pop);
   for (const p of parsed) {
     const key = p.cc + words(p.name).join("");
     const same = groups.get(key) || [];
@@ -183,14 +207,16 @@ export function buildStations(rawByCountry, extra = []) {
     }
   }
   // Checked replacements for stations whose own records are all broken; they go first.
-  for (const { cc, name, ...stream } of extra) {
+  const add = checked => ({ cc, name, ...stream }) => {
     const st = (groups.get(cc + words(name).join("")) || [])[0];
-    if (st) st.streams.push({ clicks: 0, hls: false, ...stream, id: st.id, checked: true });
-  }
+    if (st) st.streams.push({ clicks: 0, hls: false, ...stream, id: st.id, ...(checked && { checked }) });
+  };
+  replacements.forEach(add(true)); qualities.forEach(add(false));
+  for (const { cc, name, genres: right } of genres) for (const st of groups.get(cc + words(name).join("")) || []) st.genres = right;
   return [...groups.values()].flat().map(finish);
 }
 function finish(s) {
-  s.streams.sort((a, b) => rank(b) - rank(a) || b.clicks - a.clicks);
+  s.streams = orderStreams(s.streams);
   s.q = Math.max(...s.streams.map(x => quality(x.codec, x.kbps)));
   // An http-only stream has roughly a one in two chance on an https page, so do not let it lead the list.
   if (!s.streams.some(x => secure(x.url))) s.pop /= 2;

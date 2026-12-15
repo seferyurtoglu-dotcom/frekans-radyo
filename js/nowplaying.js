@@ -2,7 +2,7 @@
 import { fold } from "./data.js";
 
 /** Address of the helper in server/now-playing.js. Empty = only read streams that let browsers see their song titles. */
-export const HELPER = "";
+export const HELPER = "https://freequence-now-playing.seferyurtoglu.workers.dev/";
 
 /* ---------- Song titles ---------- */
 /** Stations send UTF-8, Windows-1254 (Turkish) or UTF-8 encoded twice. */
@@ -107,7 +107,7 @@ export function createNowPlaying(onTrack) {
         // One failed read does not mean the song is over; three do.
         if ((track !== undefined || misses >= 3) && key !== last) { last = key; onTrack(track || null); }
         if (misses >= 3 && !last) return;   // this station does not tell
-        timer = setTimeout(poll, document.hidden ? 45000 : 15000);
+        timer = setTimeout(poll, document.hidden ? 60000 : 30000);
       })();
     },
   };

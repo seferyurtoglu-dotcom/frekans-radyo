@@ -1,5 +1,5 @@
 import { buildStations, filterStations, countBy, fold, streamLabel } from "./data.js";
-import { SOURCES } from "./sources.js";
+import { SOURCES, QUALITIES, GENRES } from "./sources.js";
 import { createPlayer, SOUNDS } from "./player.js";
 import { createNowPlaying, findCover, findClip } from "./nowplaying.js";
 
@@ -39,7 +39,7 @@ async function api(path, timeout = 25000) {
   throw last;
 }
 // The raw lists are over 3 MB, so the cleaned result is kept and refreshed in the background twice a day.
-const DATA_KEY = "stations-v2.json";
+const DATA_KEY = "stations-v4.json";
 async function readCache() { try { const r = await (await caches.open("frekans-data")).match(DATA_KEY); return r && await r.json(); } catch { return null; } }
 async function writeCache(v) { try { await (await caches.open("frekans-data")).put(DATA_KEY, new Response(JSON.stringify(v))); } catch {} }
 
@@ -52,7 +52,7 @@ async function load() {
   const got = await Promise.allSettled(["TR", "GB"].map(cc => api(`/json/stations/bycountrycodeexact/${cc}${q}`)));
   const ok = got.filter(r => r.status === "fulfilled").length;
   if (ok === 2 || (ok && !cached)) {
-    const list = buildStations({ TR: got[0].value || [], GB: got[1].value || [] }, SOURCES);
+    const list = buildStations({ TR: got[0].value || [], GB: got[1].value || [] }, SOURCES, QUALITIES, GENRES);
     if (ok === 2) writeCache({ at: Date.now(), list });
     use(list);
   }
@@ -169,7 +169,7 @@ const player = createPlayer({
     if (changed) showStation(s);
     let text = TEXT[st];
     if (st === "live") {
-      text = ["Canlı", streamLabel(info.stream)].filter(Boolean).join(" · ");
+      text = [info.lowered ? "Canlı, bağlantı zayıf" : "Canlı", streamLabel({ ...info.stream, kbps: info.kbps || info.stream.kbps })].filter(Boolean).join(" · ");
       if (info.first) { listened(s, info.stream); songs.start(s, info.stream); }
     }
     if (st === "reconnecting" && info.offline) text = "İnternet yok, bağlantı bekleniyor…";
@@ -284,6 +284,13 @@ let vol = Math.min(1, Math.max(0, +store.get("vol", 0.8) || 0));
 $("vol").value = Math.sqrt(vol);
 $("vol").addEventListener("input", e => { vol = e.target.value ** 2; player.setVolume(vol); store.set("vol", vol); });
 
+/* Quality */
+const QUALITY = { auto: ["Otomatik", "En yüksek kaliteyle başlar, bağlantı zayıflarsa düşürür."], max: ["En yüksek", "Hep en yüksek kalite. Zayıf bağlantıda ses kesilebilir."], low: ["Veri tasarrufu", "En az internet harcayan yayını seçer."] };
+let qualityMode = QUALITY[store.get("quality", "auto")] ? store.get("quality", "auto") : "auto";
+$("quality").innerHTML = Object.entries(QUALITY).map(([k, [label]]) => `<button class="chip" data-q="${k}">${label}</button>`).join("");
+function showQuality() { press($("quality"), b => b.dataset.q === qualityMode); $("qualityHint").textContent = QUALITY[qualityMode][1]; }
+$("quality").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; qualityMode = b.dataset.q; store.set("quality", qualityMode); showQuality(); player.setQuality(qualityMode); });
+
 /* Stream choice */
 function showStreams() {
   const s = player.station; $("streamRow").hidden = !s || s.streams.length < 2; if (!s) return;
@@ -362,6 +369,6 @@ const showTheme = () => { const t = applyTheme(); press($("themes"), b => b.data
 $("themes").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { store.set("theme", b.dataset.th); showTheme(); } });
 showTheme();
 setCountry(["ALL", "TR", "GB"].includes(country) ? country : "ALL"); setView("all");
-player.setVolume(vol); player.setSound(sound); showSound(); showSleep();
+player.setQuality(qualityMode); showQuality(); player.setVolume(vol); player.setSound(sound); showSound(); showSleep();
 load();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -23,8 +23,9 @@ Türkiye ve Birleşik Krallık radyolarını bölge, tür ve dile göre bulup di
 ## Bilinmesi gerekenler
 
 - Site `https` olduğu için tarayıcı `http` yayınları engeller. Uygulama önce aynı adresin `https` halini, sonra varsa istasyonun diğer yayınlarını dener.
+- Kalite "Otomatik" iken en iyi yayınla başlar, bağlantı takılırsa istasyonun daha küçük yayınına geçer, beş dakika sonra yeniden yükseltmeyi dener. Tek yayını olan istasyonda geçiş yapılamaz.
 - Ses işleme (eşitleme, ton, gece modu) yayının CORS izni vermesini gerektirir; vermeyen yayın olduğu gibi çalınır.
-- Şarkı adını göndermeyen istasyonlarda istasyon logosu görünür. Yardımcı servis kurulursa adresi `js/nowplaying.js` içindeki `HELPER` sabitine yazılır.
+- Şarkı adını göndermeyen istasyonlarda istasyon logosu görünür. Yardımcı servisin adresi `js/nowplaying.js` içindeki `HELPER` sabitindedir; servis `server/` klasöründen `npx wrangler deploy` ile Cloudflare Workers'a kurulur.
 - `sw.js` içindeki dosya listesi değişirse `CACHE` sürümünü artırın.
 
 ## Geliştirme
